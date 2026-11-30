@@ -3,8 +3,10 @@ document.addEventListener('DOMContentLoaded', function () {
     const grid = document.querySelector('.order-required-grid, .pi-edit-info');
     if (!grid) return;
     grid.classList.add('pi-order-grid');
+    const country = document.getElementById('customer_country_display');
     const fields = [
-        ['customer_id', 3], ['contact_id', 3], ['pi_salesperson', 3], ['issue_date', 3],
+        ['customer_id', 3], ['contact_id', 3], ['customer_country_display', 2],
+        ['pi_salesperson', country ? 2 : 3], ['issue_date', country ? 2 : 3],
         ['account_select', 6], ['currency_select', 3], ['exchange_rate', 3],
         ['price_terms', 4], ['payment_terms', 4], ['delivery_time', 4],
         ['shipping_address', 4], ['notes', 4], ['customer_notes_display', 4]
@@ -47,6 +49,16 @@ document.addEventListener('DOMContentLoaded', function () {
     normalizeNote();
     if (customerNote) new MutationObserver(normalizeNote).observe(customerNote, {childList:true});
     const customer = document.getElementById('customer_id');
+    function updateCountry() {
+        if (!country) return;
+        const option = customer.selectedOptions[0];
+        country.value = customer.value && option ? (option.dataset.country || '') : '';
+        country.placeholder = customer.value ? '客户资料未填写国家' : '从客户资料自动带出';
+        country.title = country.value || country.placeholder;
+    }
+    customer.addEventListener('change', updateCountry);
+    window.addEventListener('pageshow', updateCountry);
+    updateCountry();
     const contact = document.getElementById('contact_id');
     const trade = document.getElementById('price_terms');
     const currency = document.getElementById('currency_select');

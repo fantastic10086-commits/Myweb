@@ -793,7 +793,7 @@ document.addEventListener('DOMContentLoaded', function() {
 </script>
 
 <script src="{{ url_for('static', filename='pi_contacts.js') }}"></script>
-<script src="{{ url_for('static', filename='pi_order_layout.js') }}"></script>
+<script src="{{ url_for('static', filename='pi_order_layout.js', v='20261130-country') }}"></script>
 {% endblock %}
 
 {% block content %}
@@ -829,7 +829,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             <select class="form-select d-none" id="customer_id" name="customer_id" required>
                                 <option value="">— 请选择客户 —</option>
                                 {% for c in customers %}
-                                <option value="{{ c.id }}" data-name="{{ c.name }}" data-label="{{ c.name }}{% if c.contact_person %} - {{ c.contact_person }}{% endif %}" data-sp="{{ c.salesperson or '' }}" data-address="{{ c.address or '' }}" data-notes="{{ c.notes or '' }}" {% if selected_customer_id == c.id %}selected{% endif %}>{{ c.name }}{% if c.contact_person %} - {{ c.contact_person }}{% endif %}{% if c.country %} ({{ c.country }}){% endif %}</option>
+                                <option value="{{ c.id }}" data-name="{{ c.name }}" data-label="{{ c.name }}{% if c.contact_person %} - {{ c.contact_person }}{% endif %}" data-sp="{{ c.salesperson or '' }}" data-country="{{ c.country or '' }}" data-address="{{ c.address or '' }}" data-notes="{{ c.notes or '' }}" {% if selected_customer_id == c.id %}selected{% endif %}>{{ c.name }}{% if c.contact_person %} - {{ c.contact_person }}{% endif %}{% if c.country %} ({{ c.country }}){% endif %}</option>
                                 {% endfor %}
                             </select>
                             <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#quickAddCustomerModal" title="快速新增客户"><i class="bi bi-plus-lg"></i></button>
@@ -837,6 +837,12 @@ document.addEventListener('DOMContentLoaded', function() {
                         <div class="searchable-dropdown dropdown-menu w-100" id="cust_dropdown" style="max-height:200px;overflow-y:auto;"></div>
                     </div>
                     {% include '_pi_contact_select.html' %}
+                    <div class="mb-3">
+                        <label class="form-label" for="customer_country_display">国家</label>
+                        <input type="text" class="form-control bg-light" id="customer_country_display" readonly
+                               placeholder="从客户资料自动带出"
+                               value="{% if selected_customer_id %}{% for c in customers %}{% if c.id == selected_customer_id %}{{ c.country or '' }}{% endif %}{% endfor %}{% endif %}">
+                    </div>
                     <div class="mb-3"><label class="form-label">客户备注</label><div id="customer_notes_display" class="form-control bg-light" style="height:auto;min-height:58px;white-space:pre-wrap;">{% if selected_customer_id %}{% for c in customers %}{% if c.id == selected_customer_id %}{{ c.notes or '—' }}{% endif %}{% endfor %}{% else %}—{% endif %}</div><div class="form-text">来自客户资料，并会显示在 PI 导出模板中。</div></div>
                     <div class="mb-3">
                         <label class="form-label">业务员 <span class="text-danger">*</span></label>
