@@ -5440,7 +5440,7 @@ def _managed_field_value(field_key, raw_value, existing_value=''):
     if field_key not in MANAGED_FIELD_LABELS:
         raise ValueError('不支持该字段。')
     if not FieldOption.query.filter_by(field_key=field_key, value=value).first():
-        raise ValueError(f'请选择字段管理中已有的{MANAGED_FIELD_LABELS[field_key]}。')
+        raise ValueError(f'请选择字段选项中已有的{MANAGED_FIELD_LABELS[field_key]}。')
     return value
 
 
@@ -5534,7 +5534,7 @@ def _customer_type_sort_order_from_form(fallback):
 @app.route('/customer-types')
 @admin_required
 def customer_type_list():
-    return redirect(url_for('account_list', _anchor='customer-types'))
+    return redirect(url_for('field_management', _anchor='customer-types'))
 
 
 @app.route('/customer-types/add', methods=['POST'])
@@ -5545,7 +5545,7 @@ def customer_type_add():
         default_follow_up_days = _customer_type_days_from_form()
     except ValueError as exc:
         flash(str(exc), 'danger')
-        return redirect(url_for('account_list', _anchor='customer-types'))
+        return redirect(url_for('field_management', _anchor='customer-types'))
     max_order = db.session.query(func.max(CustomerType.sort_order)).scalar() or 0
     customer_type = CustomerType(
         name=name,
@@ -5562,7 +5562,7 @@ def customer_type_add():
     )
     db.session.commit()
     flash('客户类型已新增。', 'success')
-    return redirect(url_for('account_list', _anchor='customer-types'))
+    return redirect(url_for('field_management', _anchor='customer-types'))
 
 
 @app.route('/customer-types/<int:id>/edit', methods=['POST'])
@@ -5577,7 +5577,7 @@ def customer_type_edit(id):
         sort_order = _customer_type_sort_order_from_form(customer_type.sort_order)
     except ValueError as exc:
         flash(str(exc), 'danger')
-        return redirect(url_for('account_list', _anchor='customer-types'))
+        return redirect(url_for('field_management', _anchor='customer-types'))
     before = _snapshot(customer_type, ['name', 'code', 'sort_order', 'active', 'default_follow_up_days'])
     customer_type.name = name
     customer_type.default_follow_up_days = default_follow_up_days
@@ -5589,7 +5589,7 @@ def customer_type_edit(id):
     )
     db.session.commit()
     flash('客户类型已更新。', 'success')
-    return redirect(url_for('account_list', _anchor='customer-types'))
+    return redirect(url_for('field_management', _anchor='customer-types'))
 
 
 @app.route('/customer-types/<int:id>/toggle', methods=['POST'])
@@ -5598,7 +5598,7 @@ def customer_type_toggle(id):
     customer_type = CustomerType.query.get_or_404(id)
     if customer_type.active and CustomerType.query.filter_by(active=True).count() <= 1:
         flash('至少需要保留一个启用中的客户类型。', 'danger')
-        return redirect(url_for('account_list', _anchor='customer-types'))
+        return redirect(url_for('field_management', _anchor='customer-types'))
     before = _snapshot(customer_type, ['name', 'code', 'sort_order', 'active', 'default_follow_up_days'])
     customer_type.active = not customer_type.active
     action = '启用' if customer_type.active else '停用'
@@ -5609,18 +5609,22 @@ def customer_type_toggle(id):
     )
     db.session.commit()
     flash(f'客户类型已{action}。', 'success')
-    return redirect(url_for('account_list', _anchor='customer-types'))
+    return redirect(url_for('field_management', _anchor='customer-types'))
 
 
-@app.route('/field-management')
 @app.route('/accounts')
 @login_required
 def account_list():
-    if not is_admin():
-        if request.path == '/field-management':
-            abort(403)
-        return render_template('account_list.html', accounts=Account.query.order_by(Account.name).all())
-    accounts = Account.query.order_by(Account.name).all()
+    return render_template(
+        'account_list.html',
+        accounts=Account.query.order_by(Account.name).all(),
+        legacy_field_anchors=['customer-types', *MANAGED_FIELD_LABELS],
+    )
+
+
+@app.route('/field-management')
+@admin_required
+def field_management():
     return render_template(
         'field_management.html',
         customer_types=_customer_types_query().all(),
@@ -5629,7 +5633,6 @@ def account_list():
             .filter(Customer.deleted_at.is_(None))
             .group_by(Customer.customer_type_id).all()
         ),
-        accounts=accounts,
         shipping_note_options=_field_options('shipping_note'),
         expense_category_options=_field_options('expense_category'),
         price_terms_options=_field_options('price_terms'),
@@ -5647,19 +5650,19 @@ def field_option_add():
         abort(400)
     if not value:
         flash('选项内容不能为空。', 'danger')
-        return redirect(url_for('account_list', _anchor=field_key))
+        return redirect(url_for('field_management', _anchor=field_key))
     if len(value) > 200:
         flash('选项内容不能超过 200 个字符。', 'danger')
-        return redirect(url_for('account_list', _anchor=field_key))
+        return redirect(url_for('field_management', _anchor=field_key))
     if field_key in MANAGED_FIELDS_WITH_ENGLISH and not english_value:
         flash('对外 PI 使用的英文名称不能为空。', 'danger')
-        return redirect(url_for('account_list', _anchor=field_key))
+        return redirect(url_for('field_management', _anchor=field_key))
     if len(english_value) > 200:
         flash('英文名称不能超过 200 个字符。', 'danger')
-        return redirect(url_for('account_list', _anchor=field_key))
+        return redirect(url_for('field_management', _anchor=field_key))
     if FieldOption.query.filter_by(field_key=field_key, value=value).first():
         flash('该选项已经存在。', 'warning')
-        return redirect(url_for('account_list', _anchor=field_key))
+        return redirect(url_for('field_management', _anchor=field_key))
     max_order = db.session.query(func.max(FieldOption.sort_order)).filter_by(field_key=field_key).scalar() or 0
     option = FieldOption(
         field_key=field_key, value=value, english_value=english_value,
@@ -5672,7 +5675,7 @@ def field_option_add():
            after=_snapshot(option, ['field_key', 'value', 'english_value', 'sort_order']))
     db.session.commit()
     flash('字段选项已添加。', 'success')
-    return redirect(url_for('account_list', _anchor=field_key))
+    return redirect(url_for('field_management', _anchor=field_key))
 
 
 @app.route('/field-options/<int:id>/edit', methods=['POST'])
@@ -5683,16 +5686,16 @@ def field_option_edit(id):
     english_value = request.form.get('english_value', '').strip()
     if not value:
         flash('选项内容不能为空。', 'danger')
-        return redirect(url_for('account_list', _anchor=option.field_key))
+        return redirect(url_for('field_management', _anchor=option.field_key))
     if len(value) > 200:
         flash('选项内容不能超过 200 个字符。', 'danger')
-        return redirect(url_for('account_list', _anchor=option.field_key))
+        return redirect(url_for('field_management', _anchor=option.field_key))
     if option.field_key in MANAGED_FIELDS_WITH_ENGLISH and not english_value:
         flash('对外 PI 使用的英文名称不能为空。', 'danger')
-        return redirect(url_for('account_list', _anchor=option.field_key))
+        return redirect(url_for('field_management', _anchor=option.field_key))
     if len(english_value) > 200:
         flash('英文名称不能超过 200 个字符。', 'danger')
-        return redirect(url_for('account_list', _anchor=option.field_key))
+        return redirect(url_for('field_management', _anchor=option.field_key))
     duplicate = FieldOption.query.filter(
         FieldOption.field_key == option.field_key,
         FieldOption.value == value,
@@ -5700,7 +5703,7 @@ def field_option_edit(id):
     ).first()
     if duplicate:
         flash('该选项已经存在。', 'warning')
-        return redirect(url_for('account_list', _anchor=option.field_key))
+        return redirect(url_for('field_management', _anchor=option.field_key))
     before = _snapshot(option, ['field_key', 'value', 'english_value', 'sort_order'])
     option.value = value
     option.english_value = english_value
@@ -5709,7 +5712,7 @@ def field_option_edit(id):
            before=before, after=_snapshot(option, ['field_key', 'value', 'english_value', 'sort_order']))
     db.session.commit()
     flash('字段选项已更新；历史 PI 内容不会改变。', 'success')
-    return redirect(url_for('account_list', _anchor=option.field_key))
+    return redirect(url_for('field_management', _anchor=option.field_key))
 
 
 @app.route('/field-options/<int:id>/delete', methods=['POST'])
@@ -5723,7 +5726,7 @@ def field_option_delete(id):
     db.session.delete(option)
     db.session.commit()
     flash('字段选项已删除；历史 PI 内容不受影响。', 'success')
-    return redirect(url_for('account_list', _anchor=field_key))
+    return redirect(url_for('field_management', _anchor=field_key))
 
 @app.route('/accounts/add', methods=['GET', 'POST'])
 @login_required

@@ -1,0 +1,8 @@
+<h2 class="mb-3"><i class="bi bi-bank me-2"></i>收款账户与币种</h2>
+<nav class="nav nav-tabs mb-3" aria-label="收款账户与币种">
+    {% for endpoint, label in [('account_list', '收款账户'), ('currency_list', '币种管理')] %}
+    {% set active = request.endpoint == endpoint %}
+    <a class="nav-link{% if active %} active{% endif %}" href="{{ url_for(endpoint) }}"
+       {% if active %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+</nav>

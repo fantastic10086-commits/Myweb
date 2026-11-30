@@ -540,7 +540,7 @@
             </div>
             <div class="mb-3"><label for="issue_date" class="form-label">开单日期</label><input type="date" class="form-control pi-structural-control" id="issue_date" name="issue_date" value="{{ pi.issue_date.strftime('%Y-%m-%d') if pi.issue_date else '' }}"></div>
             <div class="mb-3"><label for="payment_terms" class="form-label">付款条款</label><input type="text" class="form-control" id="payment_terms" name="payment_terms" value="{{ pi.payment_terms or '100% TT before shipment' }}"></div>
-            <div class="mb-3"><label for="price_terms" class="form-label">贸易条款</label><input type="text" class="form-control" id="price_terms" name="price_terms" list="price_terms_options" value="{{ pi.price_terms or '' }}" placeholder="请选择或临时输入……"><datalist id="price_terms_options">{% for option in price_terms_options %}<option value="{{ option.value }}"></option>{% endfor %}</datalist><div class="form-text">管理员可在“字段管理”维护常用选项。</div></div>
+            <div class="mb-3"><label for="price_terms" class="form-label">贸易条款</label><input type="text" class="form-control" id="price_terms" name="price_terms" list="price_terms_options" value="{{ pi.price_terms or '' }}" placeholder="请选择或临时输入……"><datalist id="price_terms_options">{% for option in price_terms_options %}<option value="{{ option.value }}"></option>{% endfor %}</datalist><div class="form-text">管理员可在“字段选项”维护常用选项。</div></div>
             <div class="mb-3"><label for="delivery_time" class="form-label">交货期</label><input type="text" class="form-control" id="delivery_time" name="delivery_time" list="delivery_time_options" value="{{ pi.delivery_time or '' }}" placeholder="请选择或临时输入……"><datalist id="delivery_time_options">{% for option in delivery_time_options %}<option value="{{ option.value }}"></option>{% endfor %}</datalist></div>
             <div class="mb-3"><label class="form-label">银行信息快照</label><textarea class="form-control" id="bank_info" name="bank_info" rows="9" placeholder="{% if is_admin %}选择上方账户或手动填写完整银行信息……{% else %}请选择已批准的收款账户{% endif %}" {% if not is_admin %}readonly{% endif %}>{{ pi.bank_info or '' }}</textarea><div class="form-text">该内容是本单快照，不会随账户资料后续修改。</div></div>
             <div class="mb-3"><label class="form-label">收货地址</label><textarea class="form-control" id="shipping_address" name="shipping_address" rows="3" placeholder="根据客户资料自动填写……">{{ pi.shipping_address or '' }}</textarea></div>
@@ -580,7 +580,7 @@
                             {% if pi.shipping_note and not shipping_note_options|selectattr('value', 'equalto', pi.shipping_note)|list %}<option value="{{ pi.shipping_note }}" selected>{{ pi.shipping_note }}（{{ pi.shipping_note_en or '历史值' }}）</option>{% endif %}
                             {% for option in shipping_note_options %}<option value="{{ option.value }}" {% if option.value == pi.shipping_note %}selected{% endif %}>{{ option.value }}（{{ option.english_value or option.value }}）</option>{% endfor %}
                         </select>
-                        {% if is_admin %}<small><a href="{{ url_for('account_list', _anchor='shipping_note') }}">管理选项</a></small>{% endif %}
+                        {% if is_admin %}<small><a href="{{ url_for('field_management', _anchor='shipping_note') }}">管理选项</a></small>{% endif %}
                     </div>
                     <div class="col-md-4 text-end">
                         <small class="text-muted">客户费用 / 折扣： <strong id="shipping_display">{{ currency_symbol(pi.currency) }}{{ '%.2f'|format(pi.shipping_cost) if pi and pi.shipping_cost else '0.00' }}</strong></small>

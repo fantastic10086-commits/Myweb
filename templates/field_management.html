@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}字段管理{% endblock %}
+{% block title %}字段选项{% endblock %}
 
 {% block content %}
 <div class="row mb-3 align-items-center">
     <div class="col">
-        <h2><i class="bi bi-ui-checks-grid me-2"></i>字段管理</h2>
-        <p class="text-muted mb-0">统一维护客户类型、PI 表单中的可选字段和收款账户。 <a href="{{ url_for('currency_list') }}">币种管理</a></p>
+        <h2><i class="bi bi-ui-checks-grid me-2"></i>字段选项</h2>
+        <p class="text-muted mb-0">维护客户类型、贸易条款、交货期、货代和费用类别。</p>
     </div>
 </div>
 
@@ -145,61 +145,12 @@
 </div>
 {% endfor %}
 
-<div class="card" id="accounts">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <div>
-            <h5 class="mb-1"><i class="bi bi-bank me-1"></i>收款账户</h5>
-            <small class="text-muted">选择账户时会将收款人、地址、银行、SWIFT 等整组信息保存到 PI；后续修改账户不影响历史 PI。</small>
-        </div>
-        <a href="{{ url_for('account_add') }}" class="btn btn-primary"><i class="bi bi-plus-lg me-1"></i>新增账户</a>
-    </div>
-    <div class="card-body p-0">
-        {% if accounts %}
-        <div class="table-responsive">
-            <table class="table table-hover mb-0 align-middle">
-                <thead class="table-light"><tr><th>名称</th><th>币种</th><th>收款人</th><th>银行</th><th>账号</th><th>SWIFT / 银行代码</th><th>品牌</th><th class="text-end">操作</th></tr></thead>
-                <tbody>
-                {% for a in accounts %}
-                    <tr>
-                        <td><strong>{{ a.name }}</strong></td>
-                        <td><span class="badge bg-{{ 'danger' if a.currency == 'RMB' else 'primary' }}">{{ a.currency or 'USD' }}</span></td>
-                        <td>{{ a.company_name[:30] }}</td>
-                        <td>{{ a.bank_name[:30] }}</td>
-                        <td>{{ a.account_no }}</td>
-                        <td>{{ a.swift_code }}{% if a.bank_code %}<div class="small text-muted">Bank: {{ a.bank_code }}</div>{% endif %}{% if a.branch_code %}<div class="small text-muted">Branch: {{ a.branch_code }}</div>{% endif %}</td>
-                        <td>{{ a.brand_label }}</td>
-                        <td class="text-end text-nowrap">
-                            <a href="{{ url_for('account_edit', id=a.id) }}" class="btn btn-sm btn-outline-warning">编辑</a>
-                            <form action="{{ url_for('account_delete', id=a.id) }}" method="post" class="d-inline" onsubmit="return confirmAccountDelete(this, {{ a.name|tojson }});">
-                                <input type="hidden" name="confirm_value"><input type="hidden" name="current_password">
-                                <button class="btn btn-sm btn-outline-danger">删除</button>
-                            </form>
-                        </td>
-                    </tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% else %}
-        <div class="text-center py-5 text-muted">暂无收款账户。</div>
-        {% endif %}
-    </div>
-</div>
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
 function confirmFieldOptionDelete(form) {
     return confirm('确定删除选项“' + form.dataset.value + '”吗？\n历史 PI 中已经保存的内容不会改变。');
-}
-function confirmAccountDelete(form, name) {
-    var typed = prompt('请输入账户名称以确认删除：\n\n' + name);
-    if (typed === null) return false;
-    var password = prompt('请输入当前管理员密码：');
-    if (password === null) return false;
-    form.querySelector('[name="confirm_value"]').value = typed;
-    form.querySelector('[name="current_password"]').value = password;
-    return true;
 }
 </script>
 {% endblock %}

@@ -3732,12 +3732,12 @@ class SecuritySmokeTests(unittest.TestCase):
         page = self.client.get('/field-management')
         self.assertEqual(page.status_code, 200)
         html = page.get_data(as_text=True)
-        self.assertIn('字段管理', html)
+        self.assertIn('字段选项', html)
         self.assertIn('客户费用 / 折扣类型（对外）', html)
         self.assertIn('订单真实成本类别（内部）', html)
         self.assertIn('英文名称（对外单据）', html)
-        self.assertIn('收款账户', html)
-        self.assertIn('<th>币种</th>', html)
+        self.assertNotIn('id="accounts"', html)
+        self.assertIn('<th>币种</th>', self.client.get('/accounts').get_data(as_text=True))
         self.assertIn('账户币种', self.client.get('/accounts/add').get_data(as_text=True))
 
         response = self.client.post('/field-options/add', data={
@@ -3747,6 +3747,7 @@ class SecuritySmokeTests(unittest.TestCase):
             'csrf_token': self.token('/field-management'),
         })
         self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith('/field-management#shipping_note'))
         with application.app.app_context():
             option = FieldOption.query.filter_by(
                 field_key='shipping_note', value='测试附加费'

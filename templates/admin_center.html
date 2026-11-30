@@ -2,7 +2,7 @@
 {% block title %}管理中心{% endblock %}
 {% block extra_head %}
 <style>
-.admin-entry { display:flex; align-items:center; gap:.85rem; padding:.9rem 1rem; color:inherit; text-decoration:none; border:1px solid var(--bs-border-color, #dee2e6); border-radius:.5rem; }
+.admin-entry { display:flex; align-items:center; gap:.75rem; padding:.65rem .85rem; color:inherit; text-decoration:none; border:1px solid var(--bs-border-color, #dee2e6); border-radius:.5rem; }
 .admin-entry:hover, .admin-entry:focus-visible { background:var(--bs-tertiary-bg, #f8f9fa); border-color:var(--bs-primary, #0d6efd); }
 .admin-entry > .bi:first-child { color:var(--bs-primary, #0d6efd); font-size:1.35rem; }
 .admin-entry small { display:block; color:var(--bs-secondary-color, #6c757d); margin-top:.2rem; }
@@ -10,19 +10,22 @@
 {% endblock %}
 {% block content %}
 <h2 class="mb-2"><i class="bi bi-grid me-2"></i>管理中心</h2>
-<p class="text-muted mb-4">管理人员、业务配置和系统数据。</p>
+<p class="text-muted mb-4">人员权限、财务、业务配置和系统维护。</p>
 {% set groups = [
     ('人员与权限', 'bi-people', [
         ('user_list', '用户管理', '登录账号与权限管理', 'bi-people-fill'),
         ('salesperson_list', '业务员', '业务员资料与业务归属', 'bi-person-badge')]),
-    ('业务配置', 'bi-sliders', [
-        ('settings_page', '系统设置', '系统参数与通知配置', 'bi-gear'),
-        ('account_list', '字段管理', '收款账户与常用字段选项', 'bi-ui-checks-grid'),
-        ('document_template_list', '单据模板', '管理单据导出模板', 'bi-file-earmark-spreadsheet')]),
-    ('供应商管理', 'bi-truck', [
-        ('supplier_list', '供应商', '供应商资料与采购往来', 'bi-truck')]),
-    ('数据与记录', 'bi-shield-check', [
+    ('财务与工资', 'bi-cash-stack', [
         ('finance_reconciliation', '财务核对', '回款凭证、费用付款与月度核对', 'bi-journal-check'),
+        ('payroll.index', '工资核算', '员工计薪和月度工资单', 'bi-calculator'),
+        ('account_list', '收款账户与币种', '维护收款账户和可用币种', 'bi-bank'),
+        ('exchange_rates_page', '系统汇率', '查看参考汇率及其日期', 'bi-currency-exchange')]),
+    ('业务配置', 'bi-sliders', [
+        ('field_management', '字段选项', '客户类型、贸易条款、费用类别等常用选项', 'bi-ui-checks-grid'),
+        ('document_template_list', '单据模板', '管理单据导出模板', 'bi-file-earmark-spreadsheet'),
+        ('supplier_list', '供应商', '供应商资料与采购往来', 'bi-truck')]),
+    ('系统维护', 'bi-shield-check', [
+        ('settings_page', '系统设置', '维护模式、系统参数与通知配置', 'bi-gear'),
         ('backup_page', '数据备份', '查看和管理系统备份', 'bi-shield-check'),
         ('audit_logs', '操作审计', '查询系统操作记录', 'bi-journal-check'),
         ('recycle_bin', '回收站', '查看和处理已删除的数据', 'bi-trash3')])
@@ -30,7 +33,7 @@
 <div class="row g-3">
 {% for title, icon, entries in groups %}
     <section class="col-12 col-lg-6" aria-labelledby="admin-group-{{ loop.index }}">
-        <div class="card h-100">
+        <div class="card">
             <div class="card-header"><h3 class="h6 mb-0 py-1" id="admin-group-{{ loop.index }}"><i class="bi {{ icon }} me-2"></i>{{ title }}</h3></div>
             <div class="card-body d-flex flex-column gap-2">
             {% for endpoint, label, description, entry_icon in entries %}
