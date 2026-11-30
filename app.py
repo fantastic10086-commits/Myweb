@@ -56,6 +56,7 @@ from models import (
     CustomsDocument, CustomsRevision, TranslationCache,
 )
 import order_archive  # Register transactional order attachment archival.
+from customer_classification import promote_customer_with_deal, reconcile_customer_types
 from shipping_batches import migrate_shipping_batches, ensure_batches, legacy_batch, sync_summary, batch_snapshot
 from payroll import migrate_payroll_accounts, register_payroll
 from list_preferences import FILTERS as LIST_FILTERS, register_list_preferences
@@ -746,7 +747,7 @@ def _configured_follow_up_days(settings, key, fallback):
 
 
 def _ensure_customer_types():
-    """Seed built-in types once and assign every legacy customer a stable type."""
+    """Seed built-in types and reconcile potential customers with deal history."""
     settings = _load_settings()
     types_by_code = {}
     for code, name, sort_order, setting_key, fallback_days in CUSTOMER_TYPE_DEFAULTS:
@@ -767,10 +768,7 @@ def _ensure_customer_types():
         types_by_code[code] = customer_type
     db.session.flush()
 
-    # Historical "normal" customers used to switch between potential and
-    # converted automatically whenever their deal total changed. Freeze the
-    # effective category during this one-time migration so later order changes
-    # do not silently change a customer type chosen in the new system.
+    # Fill legacy unassigned categories, retaining explicitly chosen priorities.
     for customer in Customer.query.filter(Customer.customer_type_id.is_(None)).all():
         if customer.priority_level == 'invalid':
             code = 'invalid'
@@ -781,6 +779,8 @@ def _ensure_customer_types():
         else:
             code = 'potential'
         customer.customer_type_id = types_by_code[code].id
+    db.session.flush()
+    reconcile_customer_types()
     db.session.commit()
 
 
@@ -2163,6 +2163,7 @@ def _recalculate_customer_deal(customer):
                         for p in pi.active_payments)
         total += usd_total * (deal_amount / received_with_fee) if received_with_fee > 0 else 0
     customer.total_deal_usd = round(total, 2)
+    promote_customer_with_deal(customer, audit=_audit)
 
 def _validate_pi_item_image(file):
     from PIL import Image
@@ -3019,12 +3020,14 @@ def customer_list():
 
 
 def _apply_customer_history(customer, values, source):
-    before = _snapshot(customer, [*HISTORY_FIELDS, 'version'])
+    fields = [*HISTORY_FIELDS, 'customer_type_id', 'version']
+    before = _snapshot(customer, fields)
     for field, value in values.items():
         setattr(customer, field, value)
     customer.version = (customer.version or 1) + 1
+    promote_customer_with_deal(customer, audit=_audit)
     _audit('update', 'customer', customer.id, f'{source}：{customer.name}',
-           before=before, after=_snapshot(customer, [*HISTORY_FIELDS, 'version']))
+           before=before, after=_snapshot(customer, fields))
 
 
 @app.route('/customers/<int:id>/history', methods=['GET', 'POST'])
@@ -3340,6 +3343,7 @@ def customer_edit(id):
             flash('请选择业务员。', 'danger')
             return _render_customer_form(customer, editing=True)
         customer.version = (customer.version or 1) + 1
+        promote_customer_with_deal(customer, audit=_audit)
         db.session.flush()
         _audit('update', 'customer', customer.id, f'修改客户：{customer.name}', before=before,
                after=_snapshot(customer, ['contacts', 'name', 'country', 'contact_person', 'email', 'phone', 'address', 'salesperson', 'notes', 'customer_type_id', 'priority_level', 'follow_up_status', 'next_follow_up_date', 'version']))

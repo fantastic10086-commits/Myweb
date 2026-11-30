@@ -3,8 +3,8 @@
 {% block content %}
 <h2>历史成交额（USD） — {{ customer.name }}</h2>
 <div class="card"><div class="card-body">
-<p class="text-muted">录入启用系统前的客户累计成交金额。历史金额与系统内成交额分开保存，仅用于客户累计展示，不计入回款、利润和业务员业绩报表。</p>
-<p>系统内成交额按现有有效回款（含手续费、每单封顶）累计，人民币按 7 折算为美元。<br>系统内成交额：${{ '%.2f'|format(customer.total_deal_usd or 0) }}；累计成交额：${{ '%.2f'|format(customer.cumulative_deal_usd) }}。</p>
+<p class="text-muted">录入启用系统前的客户累计成交金额。历史金额与系统内成交额分开保存，用于客户累计展示和成交分类，不计入回款、利润和业务员业绩报表。潜在客户有历史或系统成交后自动归为成交客户；重点、无效及自定义类型保留。</p>
+<p>系统内成交额按现有有效回款（含手续费、每单封顶）累计，使用各笔回款保存的业绩汇率折算为美元。<br>系统内成交额：${{ '%.2f'|format(customer.total_deal_usd or 0) }}；累计成交额：${{ '%.2f'|format(customer.cumulative_deal_usd) }}。</p>
 <form method="post">
 <input type="hidden" name="return_to" value="{{ return_to }}">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="version" value="{{ customer.version }}">

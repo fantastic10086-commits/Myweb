@@ -417,9 +417,10 @@ class SecuritySmokeTests(unittest.TestCase):
             )
             db.session.add_all([customer, usd_pi, rmb_pi])
             db.session.flush()
-            usd_first = Payment(pi_id=usd_pi.id, amount=40, fee=5, order_no='DEAL-USD-1')
-            usd_second = Payment(pi_id=usd_pi.id, amount=60, fee=5, order_no='DEAL-USD-2')
-            rmb_partial = Payment(pi_id=rmb_pi.id, amount=350, fee=70, order_no='DEAL-RMB-1')
+            # Turnover uses each receipt's saved performance FX snapshot.
+            usd_first = Payment(pi=usd_pi, amount=40, fee=5, order_no='DEAL-USD-1', performance_usd_rate=1)
+            usd_second = Payment(pi=usd_pi, amount=60, fee=5, order_no='DEAL-USD-2', performance_usd_rate=1)
+            rmb_partial = Payment(pi=rmb_pi, amount=350, fee=70, order_no='DEAL-RMB-1', performance_usd_rate=1 / 7)
             db.session.add_all([usd_first, usd_second, rmb_partial])
             db.session.flush()
 
@@ -1641,15 +1642,17 @@ class SecuritySmokeTests(unittest.TestCase):
         data['csrf_token'] = self.token('/pi/create')
         self.assertEqual(self.client.post('/pi/create', data=data).status_code, 400)
 
-    def test_customer_history_is_admin_only_and_separate_from_system_turnover(self):
+    def test_customer_history_is_scoped_and_separate_from_system_turnover(self):
         with application.app.app_context():
             customer = Customer(name='History single test', salesperson='Alice', total_deal_usd=25)
             db.session.add(customer)
             db.session.commit()
             customer_id, version = customer.id, customer.version
         self.login()
-        self.assertEqual(self.client.get(f'/customers/{customer_id}/history').status_code, 403)
+        self.assertEqual(self.client.get(f'/customers/{customer_id}/history').status_code, 200)
         self.assertEqual(self.client.get('/customers/history/import').status_code, 403)
+        self.login('bob')
+        self.assertEqual(self.client.get(f'/customers/{customer_id}/history').status_code, 403)
         self.login('admin-test')
         token = self.token(f'/customers/{customer_id}/history')
         data = {'csrf_token': token, 'version': str(version), 'historical_deal_usd': '1234.56',

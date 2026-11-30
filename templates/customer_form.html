@@ -83,6 +83,7 @@ document.addEventListener('paste', function(e) {
                     <input class="form-control" value="{{ customer.customer_type_label if customer else default_customer_type_name }}" readonly>
                     <small class="text-muted">客户类型仅管理员可以修改。</small>
                     {% endif %}
+                    <small class="text-muted d-block">潜在客户有历史或系统成交后自动归为成交客户；重点、无效及自定义类型保留。</small>
                 </div>
                 <div class="col-md-4">
                     <label for="follow_up_status" class="form-label">跟进状态</label>
