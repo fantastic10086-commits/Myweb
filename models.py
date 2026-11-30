@@ -465,6 +465,31 @@ class User(db.Model):
         }
 
 
+class Department(db.Model):
+    __tablename__ = 'departments'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(80), nullable=False, unique=True)
+    share_performance = db.Column(db.Boolean, nullable=False, default=False)
+
+
+class DepartmentMember(db.Model):
+    """A user's department and credited salesperson for a half-open date range."""
+    __tablename__ = 'department_members'
+    __table_args__ = (
+        db.CheckConstraint('ends_on IS NULL OR ends_on >= starts_on'),
+        db.Index('ix_department_member_receipts', 'department_id', 'salesperson_name', 'starts_on'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    department_id = db.Column(db.Integer, db.ForeignKey('departments.id'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    salesperson_name = db.Column(db.String(100), nullable=False, default='', index=True)
+    starts_on = db.Column(db.Date, nullable=False)
+    ends_on = db.Column(db.Date, nullable=True)
+    user = db.relationship('User')
+
+
 class Product(db.Model):
     __tablename__ = 'products'
 

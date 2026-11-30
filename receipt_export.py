@@ -6,7 +6,7 @@ from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.utils import get_column_letter
 
 
-def export_receipts(details, date_from='', date_to='', salespeople=(), actual_ids=()):
+def export_receipts(details, date_from='', date_to='', salespeople=(), actual_ids=(), department=''):
     wb=Workbook();ws=wb.active;ws.title='实际到账明细'
     headers=['PI编号','客户','业务员','统计到账日期','日期依据','回款流水号','币种','订单总金额','本笔实收金额','手续费','本笔折合USD','业绩换算因子','汇率参考日期','汇率来源','到账账户','登记时间 北京时间','备注','回款状态']
     ws.append(headers)
@@ -35,7 +35,9 @@ def export_receipts(details, date_from='', date_to='', salespeople=(), actual_id
     for row in ws:
         for c in row:c.alignment=Alignment(vertical='top',wrap_text=True)
     info=wb.create_sheet('筛选说明')
-    for row in [('到账开始日期',date_from or '不限'),('到账结束日期',date_to or '不限'),('业务员','、'.join(salespeople) or '当前权限下全部'),('明细笔数',len(details)),('说明','按笔导出，手续费独立列示。不同币种原币不相加；合计为本笔实收折合USD。登记日期仅用于未填写实际到账日期的历史记录。')]:
+    filters = [('部门', department)] if department else []
+    filters.extend([('到账开始日期',date_from or '不限'),('到账结束日期',date_to or '不限'),('业务员','、'.join(salespeople) or '当前权限下全部'),('明细笔数',len(details)),('说明','按笔导出，手续费独立列示。不同币种原币不相加；合计为本笔实收折合USD。登记日期仅用于未填写实际到账日期的历史记录。')])
+    for row in filters:
         info.append(row)
         for c in info[info.max_row]:
             if isinstance(c.value,str):c.data_type='s'

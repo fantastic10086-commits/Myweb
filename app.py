@@ -59,6 +59,10 @@ import order_archive  # Register transactional order attachment archival.
 from customer_classification import promote_customer_with_deal, reconcile_customer_types
 from shipping_batches import migrate_shipping_batches, ensure_batches, legacy_batch, sync_summary, batch_snapshot
 from payroll import migrate_payroll_accounts, register_payroll
+from departments import (
+    department_choices, department_receipts, department_today, department_totals,
+    register_departments, seed_default_department,
+)
 from list_preferences import FILTERS as LIST_FILTERS, register_list_preferences
 from order_list_sorting import sort_order_list
 from order_activity import effective_order_updates
@@ -1447,6 +1451,7 @@ def create_app():
         db.create_all()
         _migrate_db()
         seed_currencies()
+        seed_default_department()
         _migrate_contact_snapshots()
         _ensure_customer_types()
 
@@ -3924,9 +3929,24 @@ def sales_stats():
     date_to = request.args.get('date_to', '').strip()
     preset = request.args.get('preset', '').strip()
     sp_filter = list(dict.fromkeys(v.strip() for v in request.args.getlist('sp') if v.strip()))
+    department_filter = request.args.get('department', '').strip()
+    exporting = request.args.get('export') == 'xlsx'
+    admin = is_admin()
+    viewer = get_current_user()
+    today = department_today()
+    departments = department_choices(admin, viewer.id, today)
+    department = next((item for item in departments if str(item.id) == department_filter), None)
+    if department_filter and department is None:
+        if exporting:
+            abort(403)
+        flash('当前无法查看该部门，已清除部门筛选。', 'warning')
+        return redirect(url_for('sales_stats', department='', sp=sp_filter or [''],
+                                date_from=date_from, date_to=date_to, preset=preset))
+    team_view = bool(department and department.share_performance and not admin)
+    if team_view:
+        sp_filter = []
 
     # Apply preset date ranges
-    today = date.today()
     if preset == 'this_month':
         date_from = today.replace(day=1).strftime('%Y-%m-%d')
         date_to = today.strftime('%Y-%m-%d')
@@ -3940,8 +3960,6 @@ def sales_stats():
         date_to = today.strftime('%Y-%m-%d')
 
     receipts, receipt_date = performance_receipts()
-    if not is_admin():
-        receipts = receipts.filter(PI.salesperson == current_salesperson_name())
     if sp_filter:
         receipts = receipts.filter(PI.salesperson.in_(sp_filter))
     for value, lower in ((date_from, True), (date_to, False)):
@@ -3951,6 +3969,16 @@ def sales_stats():
             continue
         receipts = receipts.filter(receipt_date >= boundary if lower
                                    else receipt_date <= boundary)
+    team_totals = (
+        department_totals(receipts, department.id, receipt_date, viewer.id, today)
+        if team_view and not exporting else []
+    )
+    if department is not None:
+        receipts = department_receipts(receipts, department.id, receipt_date)
+    if not admin:
+        # The team summary never expands the detail or Excel permission scope.
+        receipts = receipts.filter(PI.salesperson == viewer.salesperson_name
+                                   if viewer.salesperson_name else False)
     rows = receipts.order_by(receipt_date.desc(), Payment.id.desc()).all()
     groups = {}
     details = []
@@ -3968,23 +3996,28 @@ def sales_stats():
     results = sorted((SimpleNamespace(salesperson=name, total_amount=g['total'],
                        pi_count=len(g['pis']), customer_count=len(g['customers']))
                       for name, g in groups.items()), key=lambda r: r.total_amount, reverse=True)
-    if request.args.get('export') == 'xlsx':
+    if exporting:
         from receipt_export import export_receipts
         actual_ids = {r[0] for r in db.session.query(FinanceReview.record_id).filter(
             FinanceReview.kind == 'payment', FinanceReview.occurred_on.isnot(None)).all()}
         output = export_receipts(details, date_from, date_to,
-                                 sp_filter if is_admin() else [current_salesperson_name()], actual_ids)
+                                 sp_filter if admin else [viewer.salesperson_name], actual_ids,
+                                 department=department.name if department is not None else '')
         response = send_file(output, as_attachment=True,
             download_name='实际到账明细_' + date.today().isoformat() + '.xlsx',
             mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         response.headers['Cache-Control'] = 'private, no-store'
         return response
-    return render_template('sales_stats.html', stats=results,
+    response = make_response(render_template('sales_stats.html', stats=results,
                            grand_total=sum(r.total_amount for r in results),
                            grand_pi_count=len({pi.id for _, pi, _ in rows}),
                            date_from=date_from, date_to=date_to, preset=preset,
                            sp_filter=sp_filter, receipts=details,
-                           has_rmb=any(pi.currency != 'USD' for _, pi, _ in rows))
+                           has_rmb=any(pi.currency != 'USD' for _, pi, _ in rows),
+                           departments=departments, department=department, team_view=team_view,
+                           team_totals=team_totals))
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 
 def _report_filter_values():
@@ -11102,6 +11135,7 @@ def inject_globals():
 # ═══════════════════════════════════════════════════════════════════════
 
 from finance_web import register_finance_web
+register_departments(app, admin_required=admin_required, audit=_audit)
 register_payroll(app, admin_required=admin_required, current_user=get_current_user,
                  audit=_audit, receipt_query=performance_receipts)
 register_finance_web(app, admin_required=admin_required, current_user=get_current_user, audit=_audit,

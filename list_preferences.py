@@ -13,7 +13,7 @@ FILTERS = {
     'procurement_select': REPORT | {'pi_number','customer_name','country','order_status','sort','direction'},
     'packing_list_index': REPORT | {'pi_number','customer_name','country','status','sort','direction'},
     'fees_report': REPORT | {'profit_status','customer_name','country'},
-    'sales_stats': {'sp','date_from','date_to','preset'},
+    'sales_stats': {'sp','department','date_from','date_to','preset'},
     'audit_logs': {'entity_type','action','page'},
     'finance_reconciliation': {'tab','month','basis','q','salesperson','account','category','status','checked','missing','page'},
 }
