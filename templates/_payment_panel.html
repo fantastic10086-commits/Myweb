@@ -1,0 +1,61 @@
+<div id="paymentModal" class="{% if payment_page %}payment-page card shadow-sm{% else %}modal fade{% endif %}" data-page="{{ 'true' if payment_page else 'false' }}"{% if payment_page %} data-pi-id="{{ pi.id }}"{% else %} tabindex="-1" aria-hidden="true"{% endif %}>
+    {% if not payment_page %}<div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">{% endif %}
+        <div class="modal-header"><h5 class="modal-title" id="payModalTitle">登记回款</h5><div class="d-flex align-items-center gap-3 ms-auto">{% if not payment_page %}<a id="paymentFullPageLink" class="btn btn-sm btn-outline-primary" href="#"><i class="bi bi-box-arrow-up-right me-1"></i>打开完整页面</a><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>{% else %}<a href="#paymentForm" class="btn btn-sm btn-primary">登记新回款</a>{% endif %}</div></div>
+        <div class="modal-body">
+            <p>PI：<strong id="payPINumber"></strong>｜总额：<strong id="payPITotal"></strong></p>
+            <div class="d-flex gap-2 mb-3">
+                <button type="button" class="btn btn-outline-info" onclick="openAdvanceSlip(currentPaymentPiId)">有水单／查看审批</button>
+                <button type="button" id="backToPayment" class="btn btn-outline-secondary d-none" onclick="showPaymentDetails()">返回回款登记</button>
+            </div>
+            <div id="advanceSlipContent" class="d-none"></div>
+            <div id="paymentDetails">
+            <div id="payHistory"></div>
+            <div class="payment-registration">
+            <h6 class="mb-3">登记新回款</h6>
+            <form id="paymentForm" method="post" enctype="multipart/form-data" onsubmit="return preparePaymentSubmit(this);">
+                <input type="hidden" name="idempotency_key" value="{{ payment_token }}">
+                {% if payment_page %}<input type="hidden" name="payment_return_to" value="{{ url_for('pi_payment_detail', pi_id=pi.id, return_to=return_to) }}">{% endif %}
+                <div class="mb-3 pay-date"><label class="form-label" for="payReceivedOn">实际到账日期 <span class="text-danger">*</span></label><input type="date" class="form-control" name="received_on" id="payReceivedOn" required onchange="updateUsdEquiv()"></div>
+                <div class="mb-3 pay-account">
+                    <label class="form-label" for="payAccount">到账账户（确认） <span class="text-danger">*</span></label>
+                    <select class="form-select" name="receiving_account_id" id="payAccount" required>
+                        <option value="">— 请选择并确认实际到账账户 —</option>
+                    </select>
+                    <small class="text-muted" id="payAccountHelp">仅显示与 PI 币种一致的账户。</small>
+                </div>
+                <div class="mb-3 pay-reference"><label class="form-label">回款流水号 <span class="text-danger">*</span></label><input type="text" class="form-control" name="order_no" id="payOrderNo" required placeholder="订单号 / 银行流水号"><small class="text-muted">阿里巴巴信保订单号、支付宝订单号、微信订单号或银行流水号</small></div>
+                <div class="mb-3 pay-amount"><label class="form-label">实收金额 (<span id="payCurrency">USD</span>)</label>
+                    <div class="input-group">
+                        <input type="number" step="0.01" min="0.01" class="form-control" name="received_amount" id="payAmount" required oninput="updateUsdEquiv()">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setPct(30)" title="30%">30%</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setPct(50)" title="50%">50%</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setPct(70)" title="70%">70%</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setPct(100)" title="100%">100%</button>
+                    </div>
+                </div>
+                <div class="mb-3 pay-fee"><label class="form-label">手续费</label><input type="number" step="0.01" min="0" class="form-control" name="fee" id="payFee" oninput="updateUsdEquiv()"></div>
+                <div class="mb-3 pay-proof">
+                    <label class="form-label" for="payAttachment">回款凭证图片 <span class="text-danger">*</span></label>
+                    <input type="file" class="form-control" name="attachment" id="payAttachment" required
+                           accept="image/jpeg,image/png,image/webp,image/gif"
+                           onchange="previewPaymentAttachment(this)">
+                    <small class="text-muted">选择文件，或在此区域按 Ctrl+V / ⌘V 粘贴到账截图、银行回单；支持 JPG、PNG、WebP、GIF，最大 12 MB。</small>
+                    <div id="payAttachmentPreviewWrap" class="d-none mt-2">
+                        <img id="payAttachmentPreview" class="img-thumbnail" alt="回款凭证预览"
+                             style="max-height:180px;max-width:100%;object-fit:contain;">
+                        <button type="button" class="btn btn-sm btn-outline-secondary ms-2"
+                                onclick="clearPaymentAttachment()">重新选择</button>
+                    </div>
+                </div>
+                <div class="mb-3 pay-note"><label class="form-label" for="payNote">备注（选填）</label><textarea class="form-control" name="note" id="payNote" rows="2" maxlength="200" placeholder="例如定金、尾款或其他回款说明，最多 200 字"></textarea></div>
+                <div class="mb-3" id="usdEquivRow" style="display:none"><small class="text-muted">按到账日期参考汇率折合：<strong id="usdEquiv">$0.00</strong></small></div>
+                <button type="submit" class="btn btn-success w-100">登记回款</button>
+            </form>
+            </div>
+            </div>
+        </div>
+    {% if not payment_page %}</div></div>{% endif %}
+</div>
+<script id="paymentAccountsData" type="application/json">[
+{% for account in all_accounts %}{"id":{{ account.id }},"name":{{ account.name|tojson }},"currency":{{ (account.currency or 'USD')|upper|tojson }}}{% if not loop.last %},{% endif %}
+{% endfor %}]</script>

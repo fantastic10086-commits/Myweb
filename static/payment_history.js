@@ -46,12 +46,13 @@
             var actions = element('div', 'payment-history-actions');
             var edit = element('button', 'btn btn-sm btn-outline-primary', '编辑');
             edit.type = 'button';
-            edit.onclick = function () { openPaymentEdit(main, payment, piId, data.shipping_completed); };
+            edit.onclick = function () { openPaymentEdit(main, payment, piId, data.shipping_has_records || data.shipping_completed, data.receiving_accounts); };
             var remove = element('button', 'btn btn-sm btn-outline-danger', '移入回收站');
             remove.type = 'button';
             remove.onclick = function () {
                 var value = prompt('请输入回款流水号，将其移入回收站：\n\n' + payment.order_no);
                 if (value === null) return;
+                if (window.allowPaymentNavigation && !window.allowPaymentNavigation()) return;
                 var form = element('form'); form.method = 'post';
                 form.action = '/pi/' + piId + '/payment/' + payment.id + '/delete';
                 var csrf = element('input'); csrf.type = 'hidden'; csrf.name = 'csrf_token';

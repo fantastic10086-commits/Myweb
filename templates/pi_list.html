@@ -5,41 +5,8 @@
 {% block extra_head %}
 <link rel="stylesheet" href="{{ url_for('static', filename='order_list.css', v='20261124') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='dispatch.css', v='20261124-page') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='payment_panel.css', v='20261124-full') }}">
 <style>
-    #paymentModal .modal-dialog { max-width:860px; }
-    #paymentForm { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:.65rem .85rem; }
-    #paymentForm > .mb-3 { margin-bottom:0 !important; min-width:0; }
-    #paymentForm .form-label { font-size:.85rem; margin-bottom:.25rem; }
-    #paymentForm small { font-size:.73rem; }
-    #paymentForm .pay-reference, #paymentForm .pay-proof, #paymentForm .pay-note,
-    #paymentForm #usdEquivRow, #paymentForm > button { grid-column:1/-1; }
-    #paymentForm > button { margin-top:.3rem; }
-    #paymentModal #payAttachmentPreview { max-height:90px !important; }
-    @media(max-width:575px) { #paymentForm { grid-template-columns:minmax(0,1fr); } }
-    #paymentModal .payment-history-card { border:1px solid #dee2e6; border-radius:8px; padding:.85rem; margin-bottom:.65rem; font-size:.875rem; overflow-wrap:anywhere; }
-    #paymentModal .payment-history-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem; margin-bottom:.7rem; }
-    #paymentModal .payment-history-actions { display:flex; flex-wrap:wrap; gap:.4rem; }
-    #paymentModal .payment-history-content { display:grid; grid-template-columns:minmax(0,1fr) 88px; gap:.7rem 1rem; align-items:start; }
-    #paymentModal .payment-history-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.6rem .85rem; margin:0; }
-    #paymentModal .payment-history-fields > div { min-width:0; }
-    #paymentModal .payment-history-fields dt { font-size:.75rem; font-weight:400; color:#6c757d; margin-bottom:.15rem; }
-    #paymentModal .payment-history-fields dd { margin:0; white-space:pre-wrap; }
-    #paymentModal .payment-history-reference { grid-column:span 2; }
-    #paymentModal .payment-history-note { border-top:1px solid #edf0f3; margin-top:.7rem; padding-top:.6rem; white-space:pre-wrap; }
-    #paymentModal .payment-history-note-label { color:#6c757d; margin-right:.5rem; }
-    #paymentModal .payment-receipt { border:1px solid #dee2e6; border-radius:6px; padding:4px; background:#fff; color:#0d6efd; font-size:.7rem; max-width:100%; }
-    #paymentModal .payment-receipt img { display:block; width:78px; height:78px; max-width:100%; object-fit:contain; margin:0 auto 3px; }
-    #paymentModal .payment-receipt.is-expanded { grid-column:1/-1; width:100%; }
-    #paymentModal .payment-receipt.is-expanded img { width:100%; height:auto; max-height:65vh; }
-    #paymentModal .payment-edit-history { white-space:pre-wrap; }
-    @media(max-width:575px) {
-        #paymentModal .payment-history-card { padding:.65rem; }
-        #paymentModal .payment-history-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
-        #paymentModal .payment-history-reference { grid-column:1/-1; }
-        #paymentModal .payment-history-account { grid-column:1/-1; }
-        #paymentModal .payment-history-content { gap:.6rem; grid-template-columns:minmax(0,1fr) 72px; }
-        #paymentModal .payment-receipt img { width:62px; height:62px; }
-    }
     .pi-list-table-wrap { overflow: visible; }
     .pi-list-table { width: 100%; min-width: 1210px; table-layout: fixed; }
     .pi-list-table > :not(caption) > * > * { padding: .8rem .65rem; }
@@ -297,8 +264,8 @@
 {% include 'order_photos_modal.html' %}
 <script src="{{ url_for('static', filename='order_photos.js', v='20261012-1') }}" defer></script>
 <script src="{{ url_for('static', filename='pi_pdf_preview.js') }}" defer></script>
-<script src="{{ url_for('static', filename='payment_edit.js', v='20261124') }}" defer></script>
-<script src="{{ url_for('static', filename='payment_history.js', v='20261124') }}" defer></script>
+<script src="{{ url_for('static', filename='payment_edit.js', v='20261124-full') }}" defer></script>
+<script src="{{ url_for('static', filename='payment_history.js', v='20261124-full') }}" defer></script>
 <div class="modal fade" id="piPreviewModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-xl"><div class="modal-content">
         <div class="modal-header"><h5 class="modal-title">PI PDF 查看</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
@@ -313,111 +280,8 @@
     </div></div>
 </div>
 {% include '_dispatch_panel.html' %}
-<div class="modal fade" id="paymentModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">
-        <div class="modal-header"><h5 class="modal-title" id="payModalTitle">登记回款</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-        <div class="modal-body">
-            <p>PI：<strong id="payPINumber"></strong>｜总额：<strong id="payPITotal"></strong></p>
-            <div class="d-flex gap-2 mb-3">
-                <button type="button" class="btn btn-outline-info" onclick="openAdvanceSlip(currentPaymentPiId)">有水单／查看审批</button>
-                <button type="button" id="backToPayment" class="btn btn-outline-secondary d-none" onclick="showPaymentDetails()">返回回款登记</button>
-            </div>
-            <div id="advanceSlipContent" class="d-none"></div>
-            <div id="paymentDetails">
-            <div id="payHistory"></div>
-            <hr>
-            <form id="paymentForm" method="post" enctype="multipart/form-data" onsubmit="return preparePaymentSubmit(this);">
-                <input type="hidden" name="idempotency_key" value="{{ payment_token }}">
-                <div class="mb-3 pay-date"><label class="form-label" for="payReceivedOn">实际到账日期 <span class="text-danger">*</span></label><input type="date" class="form-control" name="received_on" id="payReceivedOn" required onchange="updateUsdEquiv()"></div>
-                <div class="mb-3 pay-account">
-                    <label class="form-label" for="payAccount">到账账户（确认） <span class="text-danger">*</span></label>
-                    <select class="form-select" name="receiving_account_id" id="payAccount" required>
-                        <option value="">— 请选择并确认实际到账账户 —</option>
-                    </select>
-                    <small class="text-muted" id="payAccountHelp">仅显示与 PI 币种一致的账户。</small>
-                </div>
-                <div class="mb-3 pay-reference"><label class="form-label">回款流水号 <span class="text-danger">*</span></label><input type="text" class="form-control" name="order_no" id="payOrderNo" required placeholder="订单号 / 银行流水号"><small class="text-muted">阿里巴巴信保订单号、支付宝订单号、微信订单号或银行流水号</small></div>
-                <div class="mb-3 pay-amount"><label class="form-label">实收金额 (<span id="payCurrency">USD</span>)</label>
-                    <div class="input-group">
-                        <input type="number" step="0.01" min="0.01" class="form-control" name="received_amount" id="payAmount" required oninput="updateUsdEquiv()">
-                        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setPct(30)" title="30%">30%</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setPct(50)" title="50%">50%</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setPct(70)" title="70%">70%</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="setPct(100)" title="100%">100%</button>
-                    </div>
-                </div>
-                <div class="mb-3 pay-fee"><label class="form-label">手续费</label><input type="number" step="0.01" min="0" class="form-control" name="fee" id="payFee" oninput="updateUsdEquiv()"></div>
-                <div class="mb-3 pay-proof">
-                    <label class="form-label" for="payAttachment">回款凭证图片 <span class="text-danger">*</span></label>
-                    <input type="file" class="form-control" name="attachment" id="payAttachment" required
-                           accept="image/jpeg,image/png,image/webp,image/gif"
-                           onchange="previewPaymentAttachment(this)">
-                    <small class="text-muted">选择文件，或在此弹窗按 Ctrl+V / ⌘V 粘贴到账截图、银行回单；支持 JPG、PNG、WebP、GIF，最大 12 MB。</small>
-                    <div id="payAttachmentPreviewWrap" class="d-none mt-2">
-                        <img id="payAttachmentPreview" class="img-thumbnail" alt="回款凭证预览"
-                             style="max-height:180px;max-width:100%;object-fit:contain;">
-                        <button type="button" class="btn btn-sm btn-outline-secondary ms-2"
-                                onclick="clearPaymentAttachment()">重新选择</button>
-                    </div>
-                </div>
-                <div class="mb-3 pay-note"><label class="form-label" for="payNote">备注（选填）</label><textarea class="form-control" name="note" id="payNote" rows="2" maxlength="200" placeholder="例如定金、尾款或其他回款说明，最多 200 字"></textarea></div>
-                <div class="mb-3" id="usdEquivRow" style="display:none"><small class="text-muted">按到账日期参考汇率折合：<strong id="usdEquiv">$0.00</strong></small></div>
-                <button type="submit" class="btn btn-success w-100">登记回款</button>
-            </form>
-            </div>
-        </div>
-    </div></div>
-</div>
+{% include '_payment_panel.html' %}
 <script>
-var paymentData = {};
-var currentPITotal = 0;
-var paymentAccounts = [
-    {% for account in all_accounts %}
-    {id: {{ account.id }}, name: {{ account.name|tojson }}, currency: {{ (account.currency or 'USD')|upper|tojson }}},
-    {% endfor %}
-];
-var paymentAttachmentPreviewUrl = '';
-var advanceSlipRequest = 0;
-var currentPaymentPiId = null;
-function showPaymentDetails() {
-    ++advanceSlipRequest;
-    document.getElementById('advanceSlipContent').classList.add('d-none');
-    document.getElementById('paymentDetails').classList.remove('d-none');
-    document.getElementById('backToPayment').classList.add('d-none');
-}
-async function openAdvanceSlip(id) {
-    var revision = ++advanceSlipRequest;
-    var content = document.getElementById('advanceSlipContent');
-    content.innerHTML = '<div class="p-4">正在加载水单……</div>';
-    content.classList.remove('d-none');
-    document.getElementById('paymentDetails').classList.add('d-none');
-    document.getElementById('backToPayment').classList.remove('d-none');
-    try {
-        var response = await fetch('/pi/' + id + '/advance-slip');
-        if (!response.ok) throw new Error('无法读取水单，请关闭后重试。');
-        var html = await response.text();
-        if (revision === advanceSlipRequest) content.innerHTML = html;
-    } catch (error) {
-        if (revision === advanceSlipRequest) content.textContent = error.message;
-    }
-}
-document.getElementById('paymentModal').addEventListener('paste', function(event) {
-    var input = document.getElementById('advanceSlipFile');
-    if (!input || document.getElementById('advanceSlipContent').classList.contains('d-none') || !event.clipboardData) return;
-    event.stopPropagation();
-    var items = event.clipboardData.items;
-    for (var i = 0; i < items.length; i++) {
-        if (items[i].type.indexOf('image/') === 0) {
-            var file = items[i].getAsFile();
-            if (!file) return;
-            var transfer = new DataTransfer();
-            transfer.items.add(file);
-            input.files = transfer.files;
-            event.preventDefault();
-            return;
-        }
-    }
-});
 var procurementProgressRequest = 0;
 async function openProcurementProgress(piId) {
     var revision = ++procurementProgressRequest;
@@ -459,218 +323,14 @@ function typedPIConfirm(form, piNumber) {
     form.querySelector('[name="confirm_value"]').value = value;
     return true;
 }
-function setPct(pct) {
-    document.getElementById('payAmount').value = (currentPITotal * pct / 100).toFixed(2);
-    updateUsdEquiv();
-}
-function populatePaymentAccounts(currency, preferredAccountId) {
-    var select = document.getElementById('payAccount');
-    var help = document.getElementById('payAccountHelp');
-    select.replaceChildren();
-    var placeholder = document.createElement('option');
-    placeholder.value = '';
-    placeholder.textContent = '— 请选择并确认实际到账账户 —';
-    select.appendChild(placeholder);
-    var eligible = paymentAccounts.filter(function(account) {
-        return account.currency === currency;
-    });
-    eligible.forEach(function(account) {
-        var option = document.createElement('option');
-        option.value = String(account.id);
-        option.textContent = account.name + '（' + account.currency + '）';
-        select.appendChild(option);
-    });
-    var preferred = preferredAccountId === null || preferredAccountId === undefined ? '' : String(preferredAccountId);
-    if (preferred && eligible.some(function(account) { return String(account.id) === preferred; })) {
-        select.value = preferred;
-    } else if (eligible.length === 1) {
-        select.value = String(eligible[0].id);
-    }
-    select.disabled = eligible.length === 0;
-    help.textContent = eligible.length
-        ? '仅显示 ' + currency + ' 账户；同币种账户可以切换，请确认实际到账账户。'
-        : '尚未配置 ' + currency + ' 收款账户，请先在用户菜单“收款账户与币种”中添加。';
-    help.className = eligible.length ? 'text-muted' : 'text-danger';
-}
-function preparePaymentSubmit(form) {
-    if (window.paymentLiveCheck && !window.paymentLiveCheck.valid()) return false;
-    var select = document.getElementById('payAccount');
-    if (!select.value) {
-        alert('请选择并确认实际到账账户。');
-        select.focus();
-        return false;
-    }
-    var attachment = document.getElementById('payAttachment');
-    if (!attachment.files || !attachment.files[0]) {
-        alert('请上传回款凭证图片。');
-        attachment.focus();
-        return false;
-    }
-    var file = attachment.files[0];
-    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
-        alert('回款凭证必须是 JPG、PNG、WebP 或 GIF 图片。');
-        attachment.focus();
-        return false;
-    }
-    if (file.size > 12 * 1024 * 1024) {
-        alert('回款凭证图片不能超过 12 MB。');
-        attachment.focus();
-        return false;
-    }
-    var button = form.querySelector('button[type=submit]');
-    button.disabled = true;
-    button.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>正在登记……';
-    return true;
-}
-function clearPaymentAttachment() {
-    var input = document.getElementById('payAttachment');
-    if (input) input.value = '';
-    if (paymentAttachmentPreviewUrl) URL.revokeObjectURL(paymentAttachmentPreviewUrl);
-    paymentAttachmentPreviewUrl = '';
-    document.getElementById('payAttachmentPreview').removeAttribute('src');
-    document.getElementById('payAttachmentPreviewWrap').classList.add('d-none');
-}
-function previewPaymentAttachment(input) {
-    if (!input.files || !input.files[0]) { clearPaymentAttachment(); return; }
-    var file = input.files[0];
-    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type)) {
-        clearPaymentAttachment();
-        alert('回款凭证必须是 JPG、PNG、WebP 或 GIF 图片。');
-        return;
-    }
-    if (file.size > 12 * 1024 * 1024) {
-        clearPaymentAttachment();
-        alert('回款凭证图片不能超过 12 MB。');
-        return;
-    }
-    if (paymentAttachmentPreviewUrl) URL.revokeObjectURL(paymentAttachmentPreviewUrl);
-    paymentAttachmentPreviewUrl = URL.createObjectURL(file);
-    document.getElementById('payAttachmentPreview').src = paymentAttachmentPreviewUrl;
-    document.getElementById('payAttachmentPreviewWrap').classList.remove('d-none');
-}
-function pastePaymentAttachment(event) {
-    var modal = document.getElementById('paymentModal');
-    if (!modal || !modal.classList.contains('show')) return;
-    var items = event.clipboardData && event.clipboardData.items;
-    if (!items) return;
-    for (var i = 0; i < items.length; i++) {
-        if (items[i].type.indexOf('image/') !== 0) continue;
-        var blob = items[i].getAsFile();
-        if (!blob) continue;
-        event.preventDefault();
-        var extensions = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif'};
-        var extension = extensions[blob.type];
-        if (!extension) {
-            alert('回款凭证必须是 JPG、PNG、WebP 或 GIF 图片。');
-            return;
-        }
-        if (blob.size > 12 * 1024 * 1024) {
-            alert('回款凭证图片不能超过 12 MB。');
-            return;
-        }
-        var transfer = new DataTransfer();
-        transfer.items.add(new File([blob], 'payment-receipt-' + Date.now() + '.' + extension, {type: blob.type}));
-        var input = document.getElementById('payAttachment');
-        input.files = transfer.files;
-        previewPaymentAttachment(input);
-        return;
-    }
-}
-document.addEventListener('paste', pastePaymentAttachment);
-function confirmPayment(id, total, currency, preferredAccountId) {
-    currentPaymentPiId = id;
-    showPaymentDetails();
-    var sym = window.systemCurrencySymbol(currency);
-    currentPITotal = total;
-    document.getElementById('payModalTitle').textContent = '登记回款';
-    document.getElementById('payPINumber').textContent = '#' + id;
-    document.getElementById('payPITotal').textContent = sym + total.toFixed(2);
-    document.getElementById('payCurrency').textContent = currency;
-    document.getElementById('payOrderNo').value = '';
-    document.getElementById('payNote').value = '';
-    document.getElementById('payReceivedOn').value = '';
-    document.getElementById('payAmount').value = total.toFixed(2);
-    document.getElementById('payFee').value = '0';
-    clearPaymentAttachment();
-    document.getElementById('payHistory').innerHTML = '';
-    populatePaymentAccounts(currency, preferredAccountId);
-    document.getElementById('paymentForm').action = '/pi/' + id + '/toggle-paid';
-    if (window.paymentLiveCheck) window.paymentLiveCheck.reset(id);
-    var usdRow = document.getElementById('usdEquivRow');
-    if (currency !== 'USD') {
-        usdRow.style.display = '';
-        updateUsdEquiv();
-    } else {
-        usdRow.style.display = 'none';
-    }
-    new bootstrap.Modal(document.getElementById('paymentModal')).show();
-}
-var receiptRateRequests = {};
-async function updateUsdEquiv() {
-    if (window.paymentLiveCheck) window.paymentLiveCheck.amount();
-    var currency = document.getElementById('payCurrency').textContent;
-    var day = document.getElementById('payReceivedOn').value;
-    var output = document.getElementById('usdEquiv');
-    if (currency === 'USD') return;
-    if (!day) { output.textContent = '请选择实际到账日期'; return; }
-    output.textContent = '获取中…';
-    try {
-        if (!receiptRateRequests[currency + ':' + day]) {
-            receiptRateRequests[currency + ':' + day] = fetch('/api/exchange-rates/currency/' + encodeURIComponent(currency) + '?date=' + encodeURIComponent(day))
-                .then(function(response) { return response.json().then(function(data) {
-                    if (!response.ok) throw Error(data.error || '获取失败');
-                    return data;
-                }); }).catch(function(error) { delete receiptRateRequests[currency + ':' + day]; throw error; });
-        }
-        var rates = await receiptRateRequests[currency + ':' + day];
-        if (document.getElementById('payReceivedOn').value !== day || document.getElementById('payCurrency').textContent !== currency) return;
-        var rate = Number(rates.currency_usd_rate);
-        if (!(rate > 0 && Number.isFinite(rate))) throw Error('参考汇率无效');
-        var amount = parseFloat(document.getElementById('payAmount').value) || 0;
-        output.textContent = '$' + (amount * rate).toFixed(2) + ' · 1 ' + currency + ' = ' + rate.toFixed(6) + ' USD · 参考日期 ' + rates.fx_reference_date;
-    } catch (error) {
-        if (document.getElementById('payReceivedOn').value === day && document.getElementById('payCurrency').textContent === currency)
-            output.textContent = '参考汇率获取失败，请稍后重试';
-    }
-}
-
-function viewPayments(id) {
-    fetch('/api/pi/' + id + '/payments', {cache: 'no-store'}).then(function(r){if (!r.ok) throw new Error('读取回款记录失败，请刷新后重试。'); return r.json();}).then(function(data){
-        currentPaymentPiId = id;
-        showPaymentDetails();
-        var sym = window.systemCurrencySymbol(data.currency);
-        var grandTotal = data.grand_total || data.total_amount;
-        currentPITotal = grandTotal;
-        document.getElementById('payModalTitle').textContent = '回款记录';
-        document.getElementById('payPINumber').textContent = '#' + id;
-        document.getElementById('payPITotal').textContent = sym + grandTotal.toFixed(2) + '｜已收：' + sym + data.received.toFixed(2);
-        document.getElementById('payCurrency').textContent = data.currency;
-        document.getElementById('payOrderNo').value = '';
-        document.getElementById('payNote').value = '';
-        document.getElementById('payReceivedOn').value = '';
-        document.getElementById('payFee').value = '0';
-        clearPaymentAttachment();
-        populatePaymentAccounts(data.currency, data.default_account_id);
-        document.getElementById('payAmount').value = (grandTotal - data.received).toFixed(2);
-        if (data.currency !== 'USD') {
-            document.getElementById('usdEquivRow').style.display = '';
-            updateUsdEquiv();
-        } else {
-            document.getElementById('usdEquivRow').style.display = 'none';
-        }
-        document.getElementById('paymentForm').action = '/pi/' + id + '/toggle-paid';
-    if (window.paymentLiveCheck) window.paymentLiveCheck.reset(id);
-        renderPaymentHistory(document.getElementById('payHistory'), data, id, sym);
-        new bootstrap.Modal(document.getElementById('paymentModal')).show();
-    });
-}
 
 </script>
 {% endblock %}
 
 {% block extra_scripts %}
+<script src="{{ url_for('static', filename='payment_panel.js', v='20261124-full') }}"></script>
 <script src="{{ url_for('static', filename='payment_live_check.js') }}"></script>
 
-<script src="{{ url_for('static', filename='dispatch.js', v='20261124-page') }}"></script>
+<script src="{{ url_for('static', filename='dispatch.js', v='20261124-steps') }}"></script>
 
 {% endblock %}

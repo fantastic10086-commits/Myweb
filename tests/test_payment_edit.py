@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from datetime import date,datetime,timedelta
 from unittest.mock import patch
 import security_smoke as fixture
@@ -57,7 +58,8 @@ class PaymentEditTests(unittest.TestCase):
   self.assertTrue(r.json['payments'][0]['registered_at'])
   self.assertIn('no-store',r.headers['Cache-Control'])
   self.assertEqual(r.json['payments'][0]['edits'],[])
-  self.assertIn("{cache: 'no-store'}",self.h.client.get('/pi/list?stage=&transition=').text)
+  self.assertIn('payment_panel.js',self.h.client.get('/pi/list?stage=&transition=').text)
+  self.assertIn("{cache: 'no-store'}",(Path(__file__).resolve().parents[1] / 'static' / 'payment_panel.js').read_text())
  def test_validation_and_ownership(self):
   for fields in [dict(reason=' '),dict(amount=0),dict(amount=-1),dict(amount='NaN'),dict(amount=1.001),dict(amount=101),dict(received_on='bad'),dict(received_on='2099-01-01')]:
    r=self.h.client.post(self.url,json=self.payload(**fields),headers=self.headers);self.assertEqual(r.status_code,400,r.data)

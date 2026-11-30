@@ -50,8 +50,8 @@ function updateDispatchButtons() {
         if (!dispatchShipping || !dispatchShipping.forwarder_ready || !dispatchShipping.expense_count) {
             event.preventDefault();
             document.getElementById('dispatchSaveMessage').textContent = !dispatchShipping || !dispatchShipping.forwarder_ready
-                ? '请先保存货代和报关情况，再进行下一步。'
-                : '请先保存费用记录，或点击「确认无费用」。';
+                ? '请逐步完成第 1、2、3 步；当前请先完成第 1 步。'
+                : '请逐步完成第 1、2、3 步；第 2 步请登记费用或确认无费用。';
         }
     });
     tab.addEventListener('shown.bs.tab', function() {
@@ -108,7 +108,7 @@ async function saveDispatch(complete, next, confirmNoExpenses) {
                 shipping_note: document.getElementById('shippingRecordNote').value.trim(), expenses: []
             };
             if ((complete || next) && (!data.freight_forwarder || data.customs_required === null)) { showDispatchTab('Forwarder'); throw new Error('请先选择货代和是否正式报关，再进行下一步。'); }
-            if (complete && !dispatchShipping.expense_count) { showDispatchTab('Expenses'); throw new Error('请先保存费用记录，或点击「确认无费用」。'); }
+            if (complete && !dispatchShipping.expense_count) { showDispatchTab('Expenses'); throw new Error('请逐步完成第 1、2、3 步；第 2 步请登记费用或确认无费用。'); }
             if (complete && !data.shipping_date) { showDispatchTab('Shipping'); throw new Error('确认发货前请填写发货日期。'); }
             form = new FormData();
             var rows = [{category: document.getElementById('exp_category'), amount: document.getElementById('exp_amount'), note: document.getElementById('exp_note'), attachment: document.getElementById('exp_attachment')}];
@@ -359,7 +359,7 @@ function openCustomsRecord(piId, piNumber) {
     showDispatchTab('Forwarder');
     updateDispatchButtons();
     document.getElementById('extraExpenseRows').replaceChildren();
-    document.getElementById('dispatchSaveMessage').textContent = '保存信息不会改变发货状态';
+    document.getElementById('dispatchSaveMessage').textContent = '请逐步完成第 1、2、3 步，再确认发货。';
     document.getElementById('dispatchInfoBtn').disabled = true;
     currentCustomsPiId = piId;
     document.getElementById('customsAttachments').value = '';

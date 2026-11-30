@@ -7099,9 +7099,9 @@ def packing_list_index():
     )
 
 
-def _packing_return_to_pi_list(pi_id):
+def _packing_return_to_pi_list(pi_id, source_url=None):
     try:
-        source = urllib.parse.urlsplit(request.args.get('return_to', ''))
+        source = urllib.parse.urlsplit(request.args.get('return_to', '') if source_url is None else source_url)
     except ValueError:
         return None
     if source.scheme or source.netloc or source.path != url_for('pi_list'):
@@ -7111,6 +7111,24 @@ def _packing_return_to_pi_list(pi_id):
     # Explicit "all stages" also restores an unfiltered list if another tab
     # has since changed the account's remembered filters.
     return url_for('pi_list', _anchor=f'pi-row-{pi_id}', **(filters or {'stage': ''}))
+
+
+def _payment_page_return_to(pi_id):
+    """Honor the full editor's explicit return target without trusting posted URLs."""
+    if 'payment_return_to' not in request.form:
+        return None
+    fallback = url_for('pi_payment_detail', pi_id=pi_id)
+    try:
+        source = urllib.parse.urlsplit(request.form.get('payment_return_to', ''))
+    except ValueError:
+        return fallback
+    if source.scheme or source.netloc or source.path != fallback:
+        return fallback
+    nested = urllib.parse.parse_qs(source.query, keep_blank_values=True).get('return_to', [''])[0]
+    list_return = _packing_return_to_pi_list(pi_id, nested)
+    if not list_return:
+        return fallback
+    return url_for('pi_payment_detail', pi_id=pi_id, return_to=list_return)
 
 
 @app.route('/pi/<int:pi_id>/dispatch')
@@ -7124,6 +7142,23 @@ def pi_dispatch_detail(pi_id):
     )
     response = make_response(render_template(
         'dispatch_detail.html', pi=pi, return_to=return_to, dispatch_page=True,
+    ))
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    return response
+
+
+@app.route('/pi/<int:pi_id>/payments')
+@login_required
+def pi_payment_detail(pi_id):
+    """The same payment editor as the list dialog, with room for reconciliation."""
+    pi = PI.query.options(joinedload(PI.customer)).filter_by(id=pi_id).first_or_404()
+    require_pi_access(pi)
+    return_to = _packing_return_to_pi_list(pi_id) or url_for(
+        'pi_list', stage='', _anchor=f'pi-row-{pi_id}',
+    )
+    response = make_response(render_template(
+        'payment_detail.html', pi=pi, return_to=return_to, payment_page=True,
+        payment_token=uuid.uuid4().hex,
     ))
     response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     return response
@@ -7854,8 +7889,16 @@ def advance_slip(pi_id):
     slip = pi.advance_slip or {}
     if request.method == 'GET':
         return render_template('_advance_slip.html', pi=pi, slip=slip)
+    payment_return_to = _payment_page_return_to(pi_id)
+
+    def reject_submission(status, message):
+        if payment_return_to:
+            flash(message, 'danger')
+            return redirect(payment_return_to)
+        abort(status, description=message)
+
     if request.form.get('version', type=int) != pi.version:
-        abort(409, description='订单已更新，请重新打开水单窗口。')
+        return reject_submission(409, '订单已更新，请重新打开水单窗口。')
     action = request.form.get('action', '')
     before = dict(slip)
     attachment = ''
@@ -7863,33 +7906,33 @@ def advance_slip(pi_id):
         if not is_admin():
             abort(403)
         if slip.get('status') != 'pending':
-            abort(409, description='该申请已处理，请重新打开查看。')
+            return reject_submission(409, '该申请已处理，请重新打开查看。')
         slip = dict(slip, status='approved' if action == 'approve' else 'rejected',
                     reviewed_by=get_current_user().username,
                     reviewed_at=datetime.utcnow().isoformat(timespec='seconds'))
     elif action == 'upload':
         if pi.shipping_completed or pi.actual_payment_complete or slip.get('status') in ('pending', 'approved'):
-            abort(409, description='订单已付清、已发货或已有待审/已批准水单，不能重复提交。')
+            return reject_submission(409, '订单已付清、已发货或已有待审/已批准水单，不能重复提交。')
         note = request.form.get('note', '').strip()
         if len(note) > 1000:
-            abort(400, description='备注不能超过1000字。')
+            return reject_submission(400, '备注不能超过1000字。')
         file = request.files.get('attachment')
         if not file or not file.filename:
-            abort(400, description='请上传水单图片。')
+            return reject_submission(400, '请上传水单图片。')
         file.stream.seek(0, os.SEEK_END)
         size = file.stream.tell()
         file.stream.seek(0)
         if size > 12 * 1024 * 1024:
-            abort(400, description='水单图片不能超过12MB。')
+            return reject_submission(400, '水单图片不能超过12MB。')
         attachment = _save_upload(file)
         if not attachment:
-            abort(400, description='请上传有效的 JPG、PNG、WebP 或 GIF 图片。')
+            return reject_submission(400, '请上传有效的 JPG、PNG、WebP 或 GIF 图片。')
         slip = dict(status='pending', attachment=attachment, note=note,
                     uploaded_by=get_current_user().username,
                     uploaded_at=datetime.utcnow().isoformat(timespec='seconds'))
         pi.advance_payment_required = True
     else:
-        abort(400)
+        return reject_submission(400, '水单操作无效，请重新打开水单页面。')
     pi.advance_slip = slip
     _audit('update', 'pi', pi.id, '提前采购水单：' + action, before=before, after=slip)
     try:
@@ -7901,7 +7944,7 @@ def advance_slip(pi_id):
         raise
     flash('水单已提交，等待管理员审批。' if action == 'upload' else
           ('已批准提前采购；实际回款付清后才能发货。' if action == 'approve' else '申请已拒绝，可补充资料后重新提交。'), 'success')
-    return redirect(url_for('pi_list', payment_status='slip_pending') if action == 'upload' else url_for('pi_list'))
+    return redirect(payment_return_to or (url_for('pi_list', payment_status='slip_pending') if action == 'upload' else url_for('pi_list')))
 
 
 @app.route('/pi/<int:pi_id>/advance-slip/image')
@@ -7939,6 +7982,7 @@ def payment_precheck(id):
 def pi_toggle_paid(id):
     pi = PI.query.get_or_404(id)
     require_pi_access(pi)
+    payment_return_to = _payment_page_return_to(id)
     received_str = request.form.get('received_amount', '').strip()
     fee_str = request.form.get('fee', '0').strip()
     order_no = request.form.get('order_no', '').strip()
@@ -7946,16 +7990,16 @@ def pi_toggle_paid(id):
     received_on_text = request.form.get('received_on', '').strip()
     if not received_on_text:
         flash('请选择实际到账日期。', 'danger')
-        return redirect(url_for('pi_list'))
+        return redirect(payment_return_to or url_for('pi_list'))
     try:
         received_on = date.fromisoformat(received_on_text)
     except ValueError:
         flash('实际到账日期格式不正确。', 'danger')
-        return redirect(url_for('pi_list'))
+        return redirect(payment_return_to or url_for('pi_list'))
 
     if len(payment_note) > 200:
         flash('回款备注不能超过 200 个字符。', 'danger')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
     order_no_normalized = _normalize_payment_reference(order_no)
     idempotency_key = request.form.get('idempotency_key', '').strip()
     receiving_account_id = request.form.get('receiving_account_id', type=int)
@@ -7966,23 +8010,23 @@ def pi_toggle_paid(id):
         fee = _nonnegative_float(fee_str if fee_str else 0, '手续费')
     except ValueError as exc:
         flash(str(exc), 'danger')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
     if amount <= 0:
         flash('回款金额必须大于 0。', 'danger')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
     if not order_no:
         flash('请填写回款流水号（阿里巴巴信保、支付宝或微信订单号）。', 'danger')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
     if not receiving_account:
         flash('请选择并确认实际到账账户。', 'danger')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
     if (receiving_account.currency or 'USD').upper() != pi_currency:
         flash(f'到账账户币种必须与 PI 币种 {pi_currency} 一致。', 'danger')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
 
     if not (16 <= len(idempotency_key) <= 64):
         flash('回款表单已过期，请刷新页面后重试。', 'danger')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
 
     # Database-level uniqueness below is the final guard; this early check
     # provides a friendlier message and applies across every PI.
@@ -7992,7 +8036,7 @@ def pi_toggle_paid(id):
     ).first()
     if existing:
         flash(f'该回款流水号已记录在 PI #{existing.pi_id}，系统未重复入账。', 'warning')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
 
     # Check total received won't exceed PI grand total (product + shipping)
     pi_grand_total = pi.grand_total
@@ -8001,19 +8045,19 @@ def pi_toggle_paid(id):
         sym = currency_symbol(pi.currency)
         remaining = pi_grand_total - current_received
         flash(f'回款金额超过 PI 总额。剩余可收：{sym}{remaining:,.2f}（PI 总额：{sym}{pi_grand_total:,.2f}）', 'danger')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
 
     try:
         performance_snapshot = receipt_performance_snapshot(pi_currency, received_on)
     except Exception:
         app.logger.warning('Receipt performance reference retrieval failed', exc_info=True)
         flash('无法获取到账日期的业绩参考汇率，请稍后重试；本次回款尚未登记。', 'danger')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
 
     attachment_file = request.files.get('attachment')
     if not attachment_file or not attachment_file.filename:
         flash('请上传回款凭证图片。', 'danger')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
     try:
         attachment_file.stream.seek(0, os.SEEK_END)
         attachment_size = attachment_file.stream.tell()
@@ -8022,11 +8066,11 @@ def pi_toggle_paid(id):
         attachment_size = 0
     if attachment_size > 12 * 1024 * 1024:
         flash('回款凭证图片不能超过 12 MB。', 'danger')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
     attachment_name = _save_upload(attachment_file)
     if not attachment_name:
         flash('回款凭证必须是有效的 JPG、PNG、WebP 或 GIF 图片。', 'danger')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
 
     # Add payment record
     payment = Payment(
@@ -8050,7 +8094,7 @@ def pi_toggle_paid(id):
         db.session.rollback()
         _remove_upload(attachment_name)
         flash('该回款流水号或本次提交已处理，系统未重复入账。', 'warning')
-        return redirect(request.referrer or url_for('pi_list'))
+        return redirect(payment_return_to or request.referrer or url_for('pi_list'))
 
     try:
         # Amount + fee counts toward both paid status and the capped customer deal total.
@@ -8132,7 +8176,7 @@ def pi_toggle_paid(id):
 
     remaining = max(0, pi.grand_total - total_paid)
     flash(f'回款 {sym}{amount:,.2f}（手续费 {sym}{fee:,.2f}）已登记至“{receiving_account.name}”，剩余 {sym}{remaining:,.2f}。', 'success')
-    return redirect(request.referrer or url_for('pi_list'))
+    return redirect(payment_return_to or request.referrer or url_for('pi_list'))
 
 @app.route('/pi/<int:id>/payment/<int:pid>/delete', methods=['POST'])
 @login_required
@@ -8176,13 +8220,43 @@ def _payment_edit_revision(payment, pi, review=None):
     return hashlib.sha256(json.dumps(state, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def _payment_edit_new_archive_names(pi_id, filenames):
+    """Remember receipt archive paths that did not exist before this edit."""
+    names = set()
+    for filename in filenames:
+        if not filename or secure_filename(filename) != filename:
+            continue
+        path = os.path.join(current_app.config['UPLOAD_DIR'], filename)
+        if not os.path.isfile(path):
+            continue
+        digest = hashlib.sha256()
+        with open(path, 'rb') as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b''):
+                digest.update(chunk)
+        name = 'order_{}_{}{}'.format(pi_id, digest.hexdigest(), os.path.splitext(filename)[1].lower())
+        if not os.path.exists(os.path.join(current_app.config['UPLOAD_DIR'], name)):
+            names.add(name)
+    return names
+
+
+def _cleanup_failed_payment_edit_uploads(attachment, archive_names):
+    if attachment:
+        _remove_upload(attachment)
+    for name in archive_names:
+        # Another successful request may have archived identical content meanwhile.
+        if not CustomerFile.query.filter_by(stored_name=name).first():
+            _remove_upload(name)
+
+
 @app.route('/api/pi/<int:id>/payments/<int:pid>/edit', methods=['POST'])
 @login_required
 def payment_edit(id, pid):
     pi = PI.query.get_or_404(id)
     require_pi_access(pi)
     payment = Payment.query.filter_by(id=pid, pi_id=id).filter(Payment.deleted_at.is_(None)).first_or_404()
-    data = request.get_json(silent=True) or {}
+    data = request.form.to_dict() if request.mimetype == 'multipart/form-data' else request.get_json(silent=True)
+    if data is None:
+        data = {}
     if not isinstance(data, dict):
         return jsonify(error='修改参数格式无效。'), 400
     review = FinanceReview.query.filter_by(kind='payment', record_id=pid).first()
@@ -8192,31 +8266,94 @@ def payment_edit(id, pid):
     if not reason or len(reason) > 500:
         return jsonify(error='请填写修改原因，最多500字。'), 400
     try:
-        amount = _nonnegative_float(data.get('amount'), '回款金额')
+        amount = _nonnegative_float(data.get('amount', payment.amount), '回款金额')
         if amount <= 0 or abs(amount - round(amount, 2)) > 0.000001:
             raise ValueError('回款金额必须大于0，最多保留两位小数。')
-        received_on = date.fromisoformat(str(data.get('received_on') or ''))
-        if received_on > (datetime.utcnow() + timedelta(hours=8)).date():
+        fee = _nonnegative_float(data.get('fee', payment.fee or 0), '手续费')
+        if 'fee' in data and abs(fee - round(fee, 2)) > 0.000001:
+            raise ValueError('手续费最多保留两位小数。')
+        received_on = review.occurred_on if review else None
+        if 'received_on' in data:
+            received_on = date.fromisoformat(str(data.get('received_on') or ''))
+        if received_on and received_on > (datetime.utcnow() + timedelta(hours=8)).date():
             raise ValueError('实际到账日期不能晚于今天。')
+        order_no = str(data.get('order_no') or '').strip() if 'order_no' in data else (payment.order_no or '')
+        if 'order_no' in data and (not order_no or len(order_no) > 200):
+            raise ValueError('请填写回款流水号，最多200字。')
+        note = str(data.get('note') or '').strip() if 'note' in data else (payment.note or '')
+        if len(note) > 200:
+            raise ValueError('备注最多200字。')
+        account = None
+        if 'receiving_account_id' in data:
+            try:
+                account_id = int(str(data.get('receiving_account_id') or ''))
+            except (ValueError, TypeError):
+                raise ValueError('请选择与订单币种一致的到账账户。')
+            account = db.session.get(Account, account_id)
+            if not account or (account.currency or 'USD').upper() != (pi.currency or 'USD').upper():
+                raise ValueError('请选择与订单币种一致的到账账户。')
     except (ValueError, TypeError) as exc:
         return jsonify(error=str(exc) or '请填写有效金额和实际到账日期。'), 400
+    normalized_reference = _normalize_payment_reference(order_no)
+    if normalized_reference and Payment.query.filter(Payment.deleted_at.is_(None), Payment.id != pid,
+            Payment.order_no_normalized == normalized_reference).first():
+        return jsonify(error='该回款流水号已登记，请核对后再保存。'), 400
     other_received = sum(p.amount for p in _active_payments(pi.id) if p.id != pid)
     if round(other_received + amount, 2) > round(pi.grand_total, 2):
         return jsonify(error='修改后累计实收不能超过订单总金额。'), 400
-    fields = ['amount', 'fee', 'order_no', 'attachment', 'created_at', 'performance_usd_rate',
+    fields = ['amount', 'fee', 'order_no', 'note', 'receiving_account_id', 'receiving_account_name',
+              'receiving_account_currency', 'attachment', 'created_at', 'performance_usd_rate',
               'performance_date', 'performance_reference_date', 'performance_source']
     before = _snapshot(payment, fields)
     before.update(received_on=review.occurred_on if review else None,
                   finance_checked=bool(review and review.checked), pi_paid=pi.paid)
-    # Preserve an existing frozen rate if only the amount changes on the same day.
+    # Notes/receipt-only edits do not fetch or change a frozen performance rate.
+    # A legacy receipt without an actual date keeps its registration-date fallback.
+    performance_day = received_on or (payment.created_at + timedelta(hours=8)).date()
+    financial_changed = (amount != payment.amount or fee != (payment.fee or 0)
+                         or ('received_on' in data and received_on != (review.occurred_on if review else None)))
     try:
-        snapshot = (receipt_performance_snapshot(pi.currency, received_on)
-                    if payment.performance_date != received_on or not payment.performance_usd_rate
+        snapshot = (receipt_performance_snapshot(pi.currency, performance_day)
+                    if financial_changed and (payment.performance_date != performance_day or not payment.performance_usd_rate)
                     else None)
     except Exception:
         return jsonify(error='无法获取到账日期的业绩参考汇率，修改尚未保存，请稍后重试。'), 503
+    new_attachment = ''
+    new_archive_names = set()
+    attachment_file = request.files.get('attachment')
+    if attachment_file and attachment_file.filename:
+        try:
+            attachment_file.stream.seek(0, os.SEEK_END)
+            attachment_size = attachment_file.stream.tell()
+            attachment_file.stream.seek(0)
+        except (AttributeError, OSError):
+            return jsonify(error='无法读取回款凭证图片，请重新选择。'), 400
+        if attachment_size <= 0 or attachment_size > 12 * 1024 * 1024:
+            return jsonify(error='回款凭证图片不能为空，单张最大12 MB。'), 400
     try:
+        if attachment_file and attachment_file.filename:
+            new_attachment = _save_upload(attachment_file)
+            if not new_attachment:
+                return jsonify(error='请上传有效的 JPG、PNG、WebP 或 GIF 凭证图片。'), 400
+            new_archive_names = _payment_edit_new_archive_names(pi.id, [payment.attachment, new_attachment])
+            # Archive the original before replacing the active receipt. Never delete it:
+            # historical audit entries must continue to open the original evidence.
+            with db.session.no_autoflush:
+                order_archive.sync_order_files(db.session, pi)
         payment.amount = round(amount, 2)
+        if 'fee' in data:
+            payment.fee = round(fee, 2)
+        if 'order_no' in data:
+            payment.order_no = order_no
+            payment.order_no_normalized = normalized_reference or None
+        if 'note' in data:
+            payment.note = note
+        if account:
+            payment.receiving_account_id = account.id
+            payment.receiving_account_name = account.name
+            payment.receiving_account_currency = (account.currency or 'USD').upper()
+        if new_attachment:
+            payment.attachment = new_attachment
         if snapshot:
             for key, value in snapshot.items():
                 setattr(payment, key, value)
@@ -8234,11 +8371,17 @@ def payment_edit(id, pid):
         after = _snapshot(payment, fields)
         after.update(received_on=received_on, finance_checked=False, pi_paid=pi.paid,
                      change_reason=reason, shipping_payment_shortfall=pi.shipping_payment_shortfall)
-        _audit('update', 'payment', pid, f'修改 {pi.pi_number} 回款金额／到账日期', before=before, after=after)
+        _audit('update', 'payment', pid, f'修改 {pi.pi_number} 回款记录', before=before, after=after)
         db.session.commit()
     except (StaleDataError, IntegrityError):
         db.session.rollback()
+        _cleanup_failed_payment_edit_uploads(new_attachment, new_archive_names)
         return jsonify(error='记录已被其他人修改，请刷新后重试。'), 409
+    except Exception:
+        db.session.rollback()
+        _cleanup_failed_payment_edit_uploads(new_attachment, new_archive_names)
+        current_app.logger.exception('Unable to save payment edit')
+        return jsonify(error='回款修改保存失败，原记录未更改，请稍后重试。'), 500
     return jsonify(success=True, shipping_payment_shortfall=pi.shipping_payment_shortfall,
                    message='已保存。已发货但回款未付清，请及时核对；原发货记录已保留。'
                    if pi.shipping_payment_shortfall else '回款修改已生效，相关统计已更新。')
@@ -8272,13 +8415,29 @@ def api_pi_payments(id):
                 before, after = json.loads(log.before_json or '{}'), json.loads(log.after_json or '{}')
             except ValueError:
                 continue
-            if not after.get('change_reason'):
+            if not isinstance(before, dict) or not isinstance(after, dict) or not after.get('change_reason'):
                 continue
+            change_labels = [('amount', '实收金额'), ('received_on', '实际到账日期'),
+                ('order_no', '回款流水号'), ('fee', '手续费'),
+                ('receiving_account_name', '到账账户'), ('receiving_account_currency', '账户币种'),
+                ('note', '备注'), ('performance_usd_rate', '业绩折美元汇率'),
+                ('performance_reference_date', '汇率参考日期'), ('performance_source', '汇率来源')]
+            changes = [dict(label=label, before=before.get(key), after=after.get(key))
+                       for key, label in change_labels if before.get(key) != after.get(key)]
+            attachment_changed = before.get('attachment') != after.get('attachment')
             edit_events.setdefault(log.entity_id, []).append(dict(actor=log.username,
                 time=(log.created_at + timedelta(hours=8)).strftime('%Y-%m-%d %H:%M'),
                 reason=after['change_reason'], before_amount=before.get('amount'), after_amount=after.get('amount'),
-                before_date=before.get('received_on'), after_date=after.get('received_on')))
+                before_date=before.get('received_on'), after_date=after.get('received_on'), changes=changes,
+                before_attachment_url=(url_for('payment_attachment', id=log.entity_id, edit_id=log.id, version='before')
+                                       if attachment_changed and before.get('attachment') else ''),
+                after_attachment_url=(url_for('payment_attachment', id=log.entity_id, edit_id=log.id, version='after')
+                                      if attachment_changed and after.get('attachment') else '')))
+    receiving_accounts = [dict(id=account.id, name=account.name, currency=(account.currency or 'USD').upper())
+                          for account in Account.query.order_by(Account.name, Account.id).all()
+                          if (account.currency or 'USD').upper() == (pi.currency or 'USD').upper()]
     response = jsonify({
+        'pi_number': pi.pi_number,
         'currency': pi.currency or 'USD',
         'total_amount': pi.total_amount,
         'product_subtotal': pi.product_subtotal,
@@ -8286,7 +8445,9 @@ def api_pi_payments(id):
         'received': pi.received_amount or 0,
         'paid': pi.paid,
         'default_account_id': default_account_id,
+        'receiving_accounts': receiving_accounts,
         'shipping_completed': bool(pi.shipping_completed),
+        'shipping_has_records': bool(pi.shipping_completed or pi.shipped_batch_count),
         'shipping_payment_shortfall': pi.shipping_payment_shortfall,
         'payments': [dict(p.to_dict(), revision=_payment_edit_revision(p, pi), edits=edit_events.get(p.id, [])) for p in payments]
     })
@@ -8303,8 +8464,25 @@ def payment_attachment(id):
         abort(404)
     pi = PI.query.get_or_404(payment.pi_id)
     require_pi_access(pi)
-    safe_name = secure_filename(payment.attachment or '')
-    if not safe_name or safe_name != payment.attachment:
+    attachment = payment.attachment
+    if 'edit_id' in request.args:
+        log = AuditLog.query.filter_by(id=request.args.get('edit_id', type=int), entity_type='payment',
+                                      entity_id=payment.id, action='update').first()
+        version = request.args.get('version')
+        if not log or version not in ('before', 'after'):
+            abort(404)
+        try:
+            after = json.loads(log.after_json or '{}')
+            snapshot = json.loads(log.before_json or '{}') if version == 'before' else after
+        except (ValueError, TypeError):
+            abort(404)
+        if not isinstance(after, dict) or not after.get('change_reason') or not isinstance(snapshot, dict):
+            abort(404)
+        attachment = snapshot.get('attachment')
+    elif 'version' in request.args:
+        abort(404)
+    safe_name = secure_filename(attachment or '')
+    if not safe_name or safe_name != attachment:
         abort(404)
     filepath = os.path.join(current_app.config['UPLOAD_DIR'], safe_name)
     if not os.path.isfile(filepath):
