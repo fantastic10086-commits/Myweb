@@ -63,6 +63,7 @@ from departments import (
     department_choices, department_receipts, department_today, department_totals,
     register_departments, seed_default_department,
 )
+from online_office import online_office_enabled, register_online_office
 from list_preferences import FILTERS as LIST_FILTERS, register_list_preferences
 from order_list_sorting import sort_order_list
 from order_activity import effective_order_updates
@@ -1411,6 +1412,9 @@ def create_app():
         SESSION_COOKIE_SECURE=os.environ.get('SESSION_COOKIE_SECURE', '0') == '1',
         PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
         WTF_CSRF_TIME_LIMIT=12 * 60 * 60,
+        ONLINE_OFFICE_URL=os.environ.get('ONLINE_OFFICE_URL', '').strip().rstrip('/'),
+        ONLINE_OFFICE_PI_ORIGIN=os.environ.get('ONLINE_OFFICE_PI_ORIGIN', '').strip().rstrip('/'),
+        ONLINE_OFFICE_SECRET=os.environ.get('ONLINE_OFFICE_SECRET', '').strip(),
     )
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     CSRFProtect(app)
@@ -9565,6 +9569,25 @@ def _generate_default_pi_documents(pi):
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
+def _build_online_export_workbook(pi, template, work_dir, form):
+    export_pi = _pi_export_copy(pi)
+    company = form.get('company_header') or ('qisuo' if pi.company == 'qisuo' else 'klista')
+    if company not in ('klista', 'qisuo'):
+        raise ValueError('公司抬头选项无效。')
+    export_pi.company = company
+    if form.get('account_id'):
+        if not is_admin():
+            abort(403)
+        account = db.session.get(Account, form.get('account_id', type=int))
+        if not account:
+            raise ValueError('所选收款账户不存在，请重新选择。')
+        _apply_bank_snapshot(export_pi, account, '')
+    _validate_export_account_brand(export_pi, template)
+    path, _ = _render_pi_export(export_pi, template, 'xlsx', work_dir)
+    with open(path, 'rb') as workbook:
+        return workbook.read()
+
+
 @app.route('/document-templates')
 @admin_required
 def document_template_list():
@@ -9852,6 +9875,7 @@ def pi_export(id):
         return render_template(
             'live_edit_pi.html', pi=pi, templates=templates,
             selected_template=selected_template,
+            online_office=online_office_enabled(),
             export_customer_country=english_country(pi.customer.country) if pi.customer else '',
             current_receiving_account=_matching_account_for_pi(pi),
             company_headers={brand: {
@@ -11136,6 +11160,9 @@ def inject_globals():
 
 from finance_web import register_finance_web
 register_departments(app, admin_required=admin_required, audit=_audit)
+register_online_office(app, login_required=login_required, current_user=get_current_user,
+                       require_pi_access=require_pi_access, active_templates=_active_export_templates,
+                       build_workbook=_build_online_export_workbook, audit=_audit)
 register_payroll(app, admin_required=admin_required, current_user=get_current_user,
                  audit=_audit, receipt_query=performance_receipts)
 register_finance_web(app, admin_required=admin_required, current_user=get_current_user, audit=_audit,

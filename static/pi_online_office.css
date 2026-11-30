@@ -1,0 +1,18 @@
+.container:has(> .office-workbench) { max-width: 1680px; }
+.office-workbench [hidden] { display: none !important; }
+.office-grid { display: grid; grid-template-columns: minmax(205px, 235px) minmax(0, 1fr); gap: 1rem; }
+.office-library { align-self: start; }
+.office-library .list-group { max-height: 45vh; overflow-y: auto; }
+.office-library .list-group-item { font-size: .9rem; }
+.office-library .list-group-item.active { color: #123f72; background: #eaf2fd; border-color: #d8e5f7; font-weight: 600; }
+.office-document { min-width: 0; }
+.office-toolbar { background: #f7f9fc; }
+.office-view { height: max(540px, 68vh); }
+.office-sheet, .office-sheet iframe, .office-pdf { width: 100%; height: 100%; border: 0; }
+.office-pdf { height: max(540px, 68vh); }
+.office-empty { display: grid; height: 100%; align-content: center; justify-items: center; gap: 1rem; background: #f8fafc; }
+.office-empty i { color: #416a96; font-size: 2rem; }
+@media (max-width: 780px) {
+    .office-grid { grid-template-columns: minmax(0, 1fr); }
+    .office-library .list-group { max-height: 9rem; }
+}

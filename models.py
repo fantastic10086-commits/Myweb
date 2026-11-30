@@ -323,6 +323,27 @@ class DocumentTemplate(db.Model):
         }
 
 
+class OfficeExportDraft(db.Model):
+    """Private workbook copy and save state for a single PI export template."""
+
+    __tablename__ = 'office_export_drafts'
+    __table_args__ = (db.UniqueConstraint('pi_id', 'user_id', 'template_id'),)
+
+    id = db.Column(db.String(32), primary_key=True)
+    pi_id = db.Column(db.Integer, db.ForeignKey('pis.id', ondelete='CASCADE'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    template_id = db.Column(db.Integer, nullable=False)
+    filename = db.Column(db.String(255), nullable=False)
+    workbook = db.deferred(db.Column(db.LargeBinary, nullable=False))
+    key = db.Column(db.String(32), nullable=False)
+    closed = db.Column(db.Boolean, nullable=False, default=False)
+    revision = db.Column(db.Integer, nullable=False, default=1)
+    save_request = db.Column(db.String(32), nullable=False, default='')
+    save_state = db.Column(db.String(12), nullable=False, default='saved')
+    save_started_at = db.Column(db.DateTime)
+    updated_at = db.Column(db.DateTime, nullable=False, index=True, default=datetime.utcnow)
+
+
 class Currency(db.Model):
     __tablename__ = 'currencies'
     code = db.Column(db.String(3), primary_key=True)

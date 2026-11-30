@@ -82,7 +82,10 @@
         <h2 class="mb-1"><i class="bi bi-box-arrow-up-right me-2"></i>PI 导出工作台</h2>
         <p class="text-muted mb-0">直接在 A4 单据画布上修改本次导出内容，切换到 PDF 预览可查看当前模板的实际导出效果。</p>
     </div>
-    <a href="{{ url_for('pi_list') }}" class="btn btn-sm btn-outline-secondary flex-shrink-0"><i class="bi bi-arrow-left"></i> 返回 PI 列表</a>
+    <div class="d-flex gap-2 flex-wrap justify-content-end">
+        {% if online_office %}<a href="{{ url_for('online_office.index', pi_id=pi.id, template_id=selected_template.id) }}" class="btn btn-sm btn-primary text-nowrap"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> 在线 Excel 编辑</a>{% endif %}
+        <a href="{{ url_for('pi_list') }}" class="btn btn-sm btn-outline-secondary text-nowrap"><i class="bi bi-arrow-left" aria-hidden="true"></i> 返回 PI 列表</a>
+    </div>
 </div>
 <div class="alert alert-success pi-export-controls d-flex align-items-start mb-3" role="alert"><i class="bi bi-shield-check fs-4 me-2"></i><div><strong>原始 PI 不会被修改。</strong> 本页内容仅用于这一次预览或下载；重新打开页面会恢复数据库中的原始内容。</div></div>
 

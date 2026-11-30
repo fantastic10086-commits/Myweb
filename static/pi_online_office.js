@@ -1,0 +1,252 @@
+(() => {
+    const root = document.getElementById('officeWorkbench');
+    if (!root) return;
+
+    const element = id => document.getElementById(id);
+    const templates = [...root.querySelectorAll('#officeTemplates button')];
+    const sourceForm = element('officeSourceForm');
+    const editorPanel = element('officeEditorPanel');
+    const mount = element('officeEditorMount');
+    const pdfPanel = element('officePdfPanel');
+    const status = element('officeStatus');
+    const excelView = element('officeExcelView');
+    const pdfView = element('officePdfView');
+    const resetButton = element('officeReset');
+    const defaultButton = element('officeOpenDefault');
+    const actions = ['officeSave', 'officeDownloadExcel', 'officeDownloadPdf'].map(element);
+    const csrf = document.querySelector('meta[name=csrf-token]').content;
+    let editor, session, pdf, changeEvent = 0;
+    let busy = false, ready = false, syncing = false, dirty = false;
+
+    function setStatus(message, error = false) {
+        status.textContent = message;
+        status.classList.toggle('text-danger', error);
+        status.classList.toggle('text-muted', !error);
+    }
+
+    function setControls() {
+        for (const action of [excelView, pdfView, ...actions]) action.disabled = busy || !ready;
+        for (const input of [...templates, ...sourceForm.elements]) input.disabled = busy;
+        resetButton.disabled = busy || !session;
+        if (defaultButton) defaultButton.disabled = busy;
+        editorPanel.inert = busy;
+    }
+
+    function setView(showPdf) {
+        editorPanel.hidden = showPdf;
+        pdfPanel.hidden = !showPdf;
+        excelView.className = showPdf ? 'btn btn-outline-primary' : 'btn btn-primary';
+        pdfView.className = showPdf ? 'btn btn-primary' : 'btn btn-outline-primary';
+        excelView.setAttribute('aria-pressed', String(!showPdf));
+        pdfView.setAttribute('aria-pressed', String(showPdf));
+    }
+
+    function clearPdf() {
+        pdfPanel.removeAttribute('src');
+        if (pdf) URL.revokeObjectURL(pdf.url);
+        pdf = null;
+    }
+
+    async function fetchOffice(url, options) {
+        const response = await fetch(url, { cache: 'no-store', ...options });
+        if (!response.ok || response.redirected) {
+            const body = await response.json().catch(() => ({}));
+            throw new Error(body.error || '请求未完成，请刷新页面后重试。');
+        }
+        return response;
+    }
+
+    async function post(url, body) {
+        const response = await fetchOffice(url, { method: 'POST', headers: { 'X-CSRFToken': csrf }, body });
+        return response.json();
+    }
+
+    async function statusOfDraft() {
+        return (await fetchOffice(session.statusUrl)).json();
+    }
+
+    async function saveCopy() {
+        setStatus('正在保存编辑副本…');
+        const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+        const syncDeadline = Date.now() + 8000;
+        while (syncing && Date.now() < syncDeadline) await delay(150);
+        if (syncing) throw new Error('编辑器仍在同步，请稍后重试。');
+        const changeAtSave = changeEvent;
+        let state = await post(session.saveUrl, new URLSearchParams({ key: session.config.document.key }));
+        const requestId = state.requestId;
+        const deadline = Date.now() + 55000;
+        while (state.requestId === requestId && state.state === 'pending' && Date.now() < deadline) {
+            await delay(800);
+            state = await statusOfDraft();
+        }
+        if (state.requestId !== requestId || state.state !== 'saved') {
+            throw new Error('暂未收到保存确认，请重试或回到 Excel 检查修改。');
+        }
+        if (changeEvent !== changeAtSave) throw new Error('保存期间有新修改，请再保存一次。');
+        session.revision = state.revision;
+        dirty = false;
+        setStatus('副本已保存');
+        return state.revision;
+    }
+
+    async function run(action) {
+        if (busy) return;
+        busy = true;
+        setControls();
+        try {
+            await action();
+        } catch (error) {
+            setStatus(error.message, true);
+        } finally {
+            busy = false;
+            setControls();
+        }
+    }
+
+    function openTemplate(button, reset = false) {
+        return run(async () => {
+            if (!window.DocsAPI) throw new Error('在线编辑服务暂不可用，可从原导出页下载。');
+            if (dirty && session && !reset) await saveCopy();
+            setStatus('正在打开模板…');
+            const form = new FormData(sourceForm);
+            // FormData omits controls while the action is running.
+            for (const field of sourceForm.elements) form.set(field.name, field.value);
+            form.set('template_id', button.dataset.templateId);
+            if (reset) {
+                const current = await statusOfDraft();
+                form.set('reset_key', session.config.document.key);
+                form.set('reset_revision', current.revision);
+            }
+            const next = await post(root.dataset.openUrl, form);
+            if (editor) editor.destroyEditor();
+            clearPdf();
+            setView(false);
+            session = next;
+            ready = syncing = dirty = false;
+            const selected = templates.find(item => item.dataset.templateId === button.dataset.templateId);
+            for (const item of templates) {
+                item.classList.toggle('active', item === selected);
+                item.setAttribute('aria-pressed', String(item === selected));
+            }
+            element('officePlaceholder').hidden = true;
+            mount.hidden = false;
+            const target = document.createElement('div');
+            target.id = 'officeSheetEditor';
+            mount.replaceChildren(target);
+            setStatus('正在加载 Excel…');
+            const config = {
+                ...next.config,
+                events: {
+                    onDocumentReady: () => {
+                        if (session !== next) return;
+                        ready = true;
+                        setStatus(session.filename);
+                        setControls();
+                    },
+                    onDocumentStateChange: event => {
+                        if (session !== next) return;
+                        syncing = Boolean(event.data);
+                        if (syncing) {
+                            dirty = true;
+                            changeEvent += 1;
+                        }
+                    },
+                    onRequestRefreshFile: () => {
+                        if (session !== next) return;
+                        run(async () => {
+                            ready = false;
+                            setStatus('正在重新打开已保存的版本…');
+                            const previousKey = session.config.document.key;
+                            const reopen = new URLSearchParams({ template_id: button.dataset.templateId });
+                            for (let attempt = 0; attempt < 20; attempt += 1) {
+                                const latest = await post(root.dataset.openUrl, reopen);
+                                if (latest.config.document.key !== previousKey) {
+                                    Object.assign(session, latest);
+                                    clearPdf();
+                                    setView(false);
+                                    syncing = dirty = false;
+                                    editor.refreshFile(latest.config);
+                                    return;
+                                }
+                                await new Promise(resolve => setTimeout(resolve, 700));
+                            }
+                            throw new Error('上一编辑会话还在保存，请重新选择此模板。');
+                        });
+                    },
+                    onError: () => {
+                        if (session !== next) return;
+                        ready = false;
+                        setControls();
+                        setStatus('在线编辑器无法打开文件，可切换模板或返回原导出页。', true);
+                    },
+                },
+            };
+            editor = new DocsAPI.DocEditor(target.id, config);
+        });
+    }
+
+    function findOutput(format, revision) {
+        const query = new URLSearchParams({ format, revision });
+        return fetchOffice(session.outputUrl + '?' + query);
+    }
+
+    function download(url, filename, temporary = false) {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        if (temporary) setTimeout(() => URL.revokeObjectURL(url), 15000);
+    }
+
+    async function makePdf() {
+        const revision = editorPanel.hidden && !dirty && pdf ? pdf.revision : await saveCopy();
+        if (!pdf || pdf.revision !== revision) {
+            setStatus('正在生成 PDF…');
+            const blob = await (await findOutput('pdf', revision)).blob();
+            clearPdf();
+            pdf = { revision, url: URL.createObjectURL(blob) };
+            pdfPanel.src = pdf.url;
+            setStatus('PDF 已生成');
+        }
+        return pdf;
+    }
+
+    excelView.addEventListener('click', () => setView(false));
+    pdfView.addEventListener('click', () => run(async () => {
+        await makePdf();
+        setView(true);
+    }));
+    element('officeSave').addEventListener('click', () => run(saveCopy));
+    element('officeDownloadExcel').addEventListener('click', () => run(async () => {
+        const revision = await saveCopy();
+        const blob = await (await findOutput('xlsx', revision)).blob();
+        download(URL.createObjectURL(blob), session.filename, true);
+    }));
+    element('officeDownloadPdf').addEventListener('click', () => run(async () => {
+        const preview = await makePdf();
+        download(preview.url, session.filename.replace(/\.xlsx$/i, '.pdf'));
+    }));
+
+    for (const item of templates) item.addEventListener('click', () => openTemplate(item));
+    if (defaultButton) defaultButton.addEventListener('click', () => openTemplate(defaultButton));
+    resetButton.addEventListener('click', () => {
+        const selected = templates.find(item => item.classList.contains('active'));
+        if (selected && window.confirm('重建会用当前 PI 替换此模板的副本，并清除副本里的修改。继续重建？')) {
+            openTemplate(selected, true);
+        }
+    });
+    sourceForm.addEventListener('submit', event => event.preventDefault());
+    element('officeTemplateSearch').addEventListener('input', event => {
+        const value = event.target.value.trim().toLocaleLowerCase();
+        for (const item of templates) item.hidden = !item.textContent.toLocaleLowerCase().includes(value);
+        element('officeNoTemplates').hidden = templates.some(item => !item.hidden);
+    });
+
+    window.addEventListener('beforeunload', event => {
+        if (!dirty) return;
+        event.preventDefault();
+        event.returnValue = '';
+    });
+})();

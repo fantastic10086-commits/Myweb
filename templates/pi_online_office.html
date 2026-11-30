@@ -1,0 +1,76 @@
+{% extends 'base.html' %}
+{% block title %}在线 Excel · {{ pi.pi_number }}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='pi_online_office.css') }}">
+{% endblock %}
+{% block content %}
+<section class="office-workbench" id="officeWorkbench" data-open-url="{{ url_for('online_office.open_draft', pi_id=pi.id) }}">
+    <header class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <div>
+            <h1 class="h4 mb-1">在线 Excel 导出</h1>
+            <div class="small text-muted">{{ pi.pi_number }}{% if pi.customer %} · {{ pi.customer.name }}{% endif %}</div>
+        </div>
+        <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('pi_export', id=pi.id) }}">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i> 原导出页
+        </a>
+    </header>
+    <div class="office-grid">
+        <aside class="card office-library">
+            <div class="card-body pb-2">
+                <h2 class="h6 mb-2">单据模板</h2>
+                <label class="visually-hidden" for="officeTemplateSearch">搜索模板</label>
+                <input type="search" id="officeTemplateSearch" class="form-control form-control-sm" placeholder="搜索模板">
+            </div>
+            <div class="list-group list-group-flush" id="officeTemplates">
+                {% for template in templates %}
+                <button type="button" class="list-group-item list-group-item-action text-break"
+                        data-template-id="{{ template.id }}" aria-pressed="false">{{ template.name }}</button>
+                {% endfor %}
+            </div>
+            <p class="small text-muted px-3" id="officeNoTemplates" {% if templates %}hidden{% endif %}>没有匹配的模板</p>
+            <form id="officeSourceForm" class="card-body border-top mt-2">
+                <label class="form-label small" for="officeCompany">新副本的公司抬头</label>
+                <select class="form-select form-select-sm" name="company_header" id="officeCompany">
+                    <option value="klista" {% if pi.company != 'qisuo' %}selected{% endif %}>KLISTA</option>
+                    <option value="qisuo" {% if pi.company == 'qisuo' %}selected{% endif %}>QISUO</option>
+                </select>
+                {% if is_admin %}
+                <label class="form-label small mt-2" for="officeAccount">收款账户</label>
+                <select class="form-select form-select-sm" name="account_id" id="officeAccount">
+                    <option value="">使用原 PI 收款账户</option>
+                    {% for account in all_accounts %}
+                    <option value="{{ account.id }}">{{ account.name }}{% if account.currency %}（{{ account.currency }}）{% endif %}</option>
+                    {% endfor %}
+                </select>
+                {% endif %}
+                <p class="small text-muted mb-2 mt-3">编辑内容保存到个人导出副本，副本保留 7 天。</p>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="officeReset" disabled>从当前 PI 重建副本</button>
+            </form>
+        </aside>
+        <div class="card office-document">
+            <div class="office-toolbar card-header px-3 py-2 d-flex justify-content-between flex-wrap gap-2">
+                <div class="btn-group btn-group-sm" role="group" aria-label="导出视图">
+                    <button type="button" class="btn btn-primary" id="officeExcelView" aria-pressed="true" disabled>Excel 编辑</button>
+                    <button type="button" class="btn btn-outline-primary" id="officePdfView" aria-pressed="false" disabled>PDF 预览</button>
+                </div>
+                <div class="d-flex gap-2 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="officeSave" disabled>保存副本</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="officeDownloadExcel" disabled>下载 Excel</button>
+                    <button type="button" class="btn btn-sm btn-primary" id="officeDownloadPdf" disabled>下载 PDF</button>
+                </div>
+            </div>
+            <div id="officeStatus" class="small px-3 py-2 border-bottom text-muted" role="status" aria-live="polite">{% if selected %}选择左侧模板，即可生成或继续编辑副本。{% else %}当前没有可用的导出模板。{% endif %}</div>
+            <div class="office-view" id="officeEditorPanel">
+                <div class="office-empty" id="officePlaceholder">
+                    <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>
+                    {% if selected %}<button type="button" class="btn btn-outline-primary" id="officeOpenDefault" data-template-id="{{ selected.id }}">打开 {{ selected.name }}</button>{% endif %}
+                </div>
+                <div class="office-sheet" id="officeEditorMount" hidden></div>
+            </div>
+            <iframe id="officePdfPanel" class="office-view office-pdf" title="导出副本的 PDF 预览" hidden></iframe>
+        </div>
+    </div>
+</section>
+<script src="{{ office_url }}/web-apps/apps/api/documents/api.js" defer></script>
+<script src="{{ url_for('static', filename='pi_online_office.js') }}" defer></script>
+{% endblock %}
