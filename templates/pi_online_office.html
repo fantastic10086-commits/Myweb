@@ -59,11 +59,11 @@
                     <button type="button" class="btn btn-sm btn-primary" id="officeDownloadPdf" disabled>下载 PDF</button>
                 </div>
             </div>
-            <div id="officeStatus" class="small px-3 py-2 border-bottom text-muted" role="status" aria-live="polite">{% if selected %}选择左侧模板，即可生成或继续编辑副本。{% else %}当前没有可用的导出模板。{% endif %}</div>
+            <div id="officeStatus" class="small px-3 py-2 border-bottom text-muted" role="status" aria-live="polite">{% if selected %}正在打开 {{ selected.name }}…{% else %}当前没有可用的导出模板。{% endif %}</div>
             <div class="office-view" id="officeEditorPanel">
                 <div class="office-empty" id="officePlaceholder">
                     <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>
-                    {% if selected %}<button type="button" class="btn btn-outline-primary" id="officeOpenDefault" data-template-id="{{ selected.id }}">打开 {{ selected.name }}</button>{% endif %}
+                    {% if selected %}<button type="button" class="btn btn-outline-primary" id="officeOpenDefault" data-template-id="{{ selected.id }}" hidden>重试打开 {{ selected.name }}</button>{% endif %}
                 </div>
                 <div class="office-sheet" id="officeEditorMount" hidden></div>
             </div>
@@ -72,5 +72,5 @@
     </div>
 </section>
 <script src="{{ office_url }}/web-apps/apps/api/documents/api.js" defer></script>
-<script src="{{ url_for('static', filename='pi_online_office.js') }}" defer></script>
+<script src="{{ url_for('static', filename='pi_online_office.js', v='20261201-auto-open') }}" defer></script>
 {% endblock %}

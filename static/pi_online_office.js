@@ -22,6 +22,7 @@
         status.textContent = message;
         status.classList.toggle('text-danger', error);
         status.classList.toggle('text-muted', !error);
+        if (defaultButton) defaultButton.hidden = !error || !window.DocsAPI;
     }
 
     function setControls() {
@@ -105,7 +106,7 @@
 
     function openTemplate(button, reset = false) {
         return run(async () => {
-            if (!window.DocsAPI) throw new Error('在线编辑服务暂不可用，可从原导出页下载。');
+            if (!window.DocsAPI) throw new Error('在线编辑服务暂不可用，可刷新页面重试，或从原导出页下载。');
             if (dirty && session && !reset) await saveCopy();
             setStatus('正在打开模板…');
             const form = new FormData(sourceForm);
@@ -249,4 +250,6 @@
         event.preventDefault();
         event.returnValue = '';
     });
+
+    if (defaultButton) openTemplate(defaultButton);
 })();
