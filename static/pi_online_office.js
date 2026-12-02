@@ -18,8 +18,10 @@
     const versionSelect = element('officeVersion');
     const actions = ['officeSave', 'officeDownloadExcel', 'officeDownloadPdf'].map(element);
     const csrf = document.querySelector('meta[name=csrf-token]').content;
+    const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
     let editor, session, pdf, changeEvent = 0;
     let busy = false, ready = false, syncing = false, dirty = false;
+    let editorInteracted = false;
     let originalAdjustments;
 
     function setStatus(message, error = false) {
@@ -70,32 +72,52 @@
         return (await fetchOffice(session.statusUrl)).json();
     }
 
+    function noteEditorFocus() {
+        if (ready && !editorPanel.hidden && document.activeElement?.tagName === 'IFRAME' &&
+            mount.contains(document.activeElement)) editorInteracted = true;
+    }
+
+    window.addEventListener('blur', () => setTimeout(noteEditorFocus, 0));
+    root.addEventListener('pointerdown', noteEditorFocus, true);
+
     async function saveCopy() {
         setStatus('正在保存编辑副本…');
-        const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-        const syncDeadline = Date.now() + 8000;
-        while (syncing && Date.now() < syncDeadline) await delay(150);
-        if (syncing) throw new Error('编辑器仍在同步，请稍后重试。');
-        const changeAtSave = changeEvent;
-        let state = await post(session.saveUrl, new URLSearchParams({ key: session.config.document.key }));
-        const requestId = state.requestId;
-        const deadline = Date.now() + 55000;
-        while (state.requestId === requestId && state.state === 'pending' && Date.now() < deadline) {
-            await delay(800);
-            state = await statusOfDraft();
+        if (!editorPanel.hidden) await delay(300);
+        const syncDeadline = Date.now() + 10000;
+        for (let attempt = 0; attempt < 4; attempt += 1) {
+            while (syncing && Date.now() < syncDeadline) await delay(150);
+            if (syncing) break;
+
+            const changeAtSave = changeEvent;
+            const previousRevision = session.revision;
+            let state = await post(session.saveUrl, new URLSearchParams({ key: session.config.document.key }));
+            const requestId = state.requestId;
+            const deadline = Date.now() + 55000;
+            while (state.requestId === requestId && state.state === 'pending' && Date.now() < deadline) {
+                await delay(500);
+                state = await statusOfDraft();
+            }
+            if (state.requestId !== requestId || state.state !== 'saved') break;
+            session.revision = state.revision;
+
+            if (state.revision === previousRevision && (dirty || attempt === 0 && !editorPanel.hidden)) {
+                // Give edits that are still reaching ONLYOFFICE a chance to be saved.
+                await delay(600);
+                continue;
+            }
+            if (syncing || changeEvent !== changeAtSave) continue;
+
+            if (state.revision !== previousRevision) editorInteracted = false;
+            dirty = false;
+            setStatus('副本已保存');
+            return state.revision;
         }
-        if (state.requestId !== requestId || state.state !== 'saved') {
-            throw new Error('暂未收到保存确认，请重试或回到 Excel 检查修改。');
-        }
-        if (changeEvent !== changeAtSave) throw new Error('保存期间有新修改，请再保存一次。');
-        session.revision = state.revision;
-        dirty = false;
-        setStatus('副本已保存');
-        return state.revision;
+        throw new Error('暂未确认最新修改已保存。请按回车完成单元格编辑后重试。');
     }
 
     async function run(action) {
         if (busy) return;
+        noteEditorFocus();
         busy = true;
         setControls();
         try {
@@ -143,6 +165,7 @@
             setView(false);
             session = next;
             ready = syncing = dirty = false;
+            editorInteracted = false;
             element('officeContractFields').hidden = button.dataset.templateCode !== 'trade-contract';
             const selected = templates.find(item => item.dataset.templateId === button.dataset.templateId);
             for (const item of templates) {
@@ -187,6 +210,7 @@
                                     clearPdf();
                                     setView(false);
                                     syncing = dirty = false;
+                                    editorInteracted = false;
                                     editor.refreshFile(latest.config);
                                     return;
                                 }
@@ -223,22 +247,32 @@
     }
 
     async function makePdf() {
-        const revision = editorPanel.hidden && !dirty && pdf ? pdf.revision : await saveCopy();
+        const revision = await saveCopy();
+        // An unfinished edit inside the iframe is not reported by the editor's save events.
+        if (!editorPanel.hidden && editorInteracted) {
+            const proceed = window.confirm('暂未检测到新的已保存修改。如果还在输入单元格，请取消并按回车确认。要使用当前已保存的版本生成 PDF 吗？');
+            if (!proceed) {
+                setStatus('请在 Excel 中按回车确认单元格内容，再生成 PDF。');
+                return null;
+            }
+            editorInteracted = false;
+        }
+        if (dirty) throw new Error('检测到新的 Excel 修改，请重新生成 PDF。');
         if (!pdf || pdf.revision !== revision) {
             setStatus('正在生成 PDF…');
             const blob = await (await findOutput('pdf', revision)).blob();
+            if (dirty) throw new Error('检测到新的 Excel 修改，请重新生成 PDF。');
             clearPdf();
             pdf = { revision, url: URL.createObjectURL(blob) };
             pdfPanel.src = pdf.url;
-            setStatus('PDF 已生成');
         }
+        setStatus('PDF 已生成');
         return pdf;
     }
 
     excelView.addEventListener('click', () => setView(false));
     pdfView.addEventListener('click', () => run(async () => {
-        await makePdf();
-        setView(true);
+        if (await makePdf()) setView(true);
     }));
     element('officeSave').addEventListener('click', () => run(saveCopy));
     element('officeDownloadExcel').addEventListener('click', () => run(async () => {
@@ -248,7 +282,7 @@
     }));
     element('officeDownloadPdf').addEventListener('click', () => run(async () => {
         const preview = await makePdf();
-        download(preview.url, session.filename.replace(/\.xlsx$/i, '.pdf'));
+        if (preview) download(preview.url, session.filename.replace(/\.xlsx$/i, '.pdf'));
     }));
 
     for (const item of templates) item.addEventListener('click', () => openTemplate(item));
