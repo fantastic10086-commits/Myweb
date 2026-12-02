@@ -66,9 +66,10 @@ class OnlineOfficeTests(TestCase):
         listing = self.client.get('/pi/list').text
         shortcut = f'href="{self.home}" target="_blank" rel="noopener"'
         self.assertLess(listing.index(shortcut), listing.index('装箱单情况'))
+        self.assertEqual(listing.count(f'href="{self.home}"'), 1)
+        self.assertIn('在线编辑 / 导出', listing)
         export_path = f'/pi/{self.pi_id}/export'
-        direct_export = f'href="{self.home}" class="dropdown-item" target="_blank" rel="noopener"'
-        self.assertIn(direct_export, listing)
+        self.assertNotIn(f'href="{export_path}"', listing)
         export = self.client.get(f'{export_path}?template_id={self.template}')
         self.assertEqual(export.status_code, 302)
         self.assertEqual(export.location, f'{self.home}?template_id={self.template}')
@@ -80,7 +81,10 @@ class OnlineOfficeTests(TestCase):
         self.assertNotIn(SECRET, page.text)
         with patch.dict(application.app.config, {'ONLINE_OFFICE_URL': ''}):
             self.assertEqual(self.client.get(self.home).status_code, 404)
-            self.assertNotIn(shortcut, self.client.get('/pi/list').text)
+            offline_listing = self.client.get('/pi/list').text
+            self.assertNotIn(shortcut, offline_listing)
+            self.assertNotIn('在线编辑 / 导出', offline_listing)
+            self.assertEqual(offline_listing.count(f'href="{export_path}"'), 1)
             self.assertIn('PI 导出工作台', self.client.get(export_path).text)
 
     def test_workbook_rebuild_applies_source_options_and_calculates_totals(self):

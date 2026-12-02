@@ -208,13 +208,17 @@
                                     更多
                                 </button>
                                 <ul class="dropdown-menu dropdown-menu-end text-start">
-                                    {% if online_office %}
                                     <li>
+                                        {% if online_office %}
                                         <a href="{{ url_for('online_office.index', pi_id=pi.id) }}" target="_blank" rel="noopener" class="dropdown-item" title="在新标签页打开">
-                                            <i class="bi bi-file-earmark-spreadsheet text-primary" aria-hidden="true"></i>在线编辑
+                                            <i class="bi bi-file-earmark-spreadsheet text-primary" aria-hidden="true"></i>在线编辑 / 导出
                                         </a>
+                                        {% else %}
+                                        <a href="{{ url_for('pi_export', id=pi.id) }}" class="dropdown-item">
+                                            <i class="bi bi-box-arrow-up-right text-primary" aria-hidden="true"></i>导出
+                                        </a>
+                                        {% endif %}
                                     </li>
-                                    {% endif %}
                                     <li>
                                         <a href="{{ url_for('packing_list_detail', pi_id=pi.id, return_to=request.full_path) }}" class="dropdown-item">
                                             <i class="bi bi-box-seam text-primary"></i>装箱单情况
@@ -232,11 +236,6 @@
                                                 <i class="bi bi-copy text-primary"></i>复制 PI
                                             </button>
                                         </form>
-                                    </li>
-                                    <li>
-                                        <a href="{{ url_for('online_office.index', pi_id=pi.id) if online_office else url_for('pi_export', id=pi.id) }}" class="dropdown-item" {% if online_office %}target="_blank" rel="noopener"{% endif %}>
-                                            <i class="bi bi-box-arrow-up-right text-primary"></i>导出
-                                        </a>
                                     </li>
                                     <li><hr class="dropdown-divider"></li>
                                     <li>
