@@ -83,7 +83,6 @@
         <p class="text-muted mb-0">直接在 A4 单据画布上修改本次导出内容，切换到 PDF 预览可查看当前模板的实际导出效果。</p>
     </div>
     <div class="d-flex gap-2 flex-wrap justify-content-end">
-        {% if online_office %}<a id="onlineOfficeLink" href="{{ url_for('online_office.index', pi_id=pi.id, template_id=selected_template.id) }}" target="_blank" rel="noopener" class="btn btn-sm btn-primary text-nowrap" title="在新标签页打开"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> 在线 Excel 编辑</a>{% endif %}
         <a href="{{ url_for('pi_list') }}" class="btn btn-sm btn-outline-secondary text-nowrap"><i class="bi bi-arrow-left" aria-hidden="true"></i> 返回 PI 列表</a>
     </div>
 </div>
@@ -201,12 +200,6 @@ function updateTemplateSettings() {
     const template = document.getElementById('template_id').selectedOptions[0];
     const contract = template?.dataset.code === 'trade-contract';
     document.getElementById('contractFields').classList.toggle('d-none', !contract);
-    const officeLink = document.getElementById('onlineOfficeLink');
-    if (officeLink && template) {
-        const url = new URL(officeLink.href);
-        url.searchParams.set('template_id', template.value);
-        officeLink.href = url.href;
-    }
 }
 document.getElementById('template_id').addEventListener('change', updateTemplateSettings);
 updateTemplateSettings();

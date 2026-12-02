@@ -234,7 +234,7 @@
                                         </form>
                                     </li>
                                     <li>
-                                        <a href="{{ url_for('pi_export', id=pi.id) }}" class="dropdown-item">
+                                        <a href="{{ url_for('online_office.index', pi_id=pi.id) if online_office else url_for('pi_export', id=pi.id) }}" class="dropdown-item" {% if online_office %}target="_blank" rel="noopener"{% endif %}>
                                             <i class="bi bi-box-arrow-up-right text-primary"></i>导出
                                         </a>
                                     </li>

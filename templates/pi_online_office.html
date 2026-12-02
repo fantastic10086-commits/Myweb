@@ -10,8 +10,8 @@
             <h1 class="h4 mb-1">在线 Excel 导出</h1>
             <div class="small text-muted">{{ pi.pi_number }}{% if pi.customer %} · {{ pi.customer.name }}{% endif %}</div>
         </div>
-        <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('pi_export', id=pi.id) }}">
-            <i class="bi bi-arrow-left" aria-hidden="true"></i> 原导出页
+        <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('pi_list') }}">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i> 返回 PI 列表
         </a>
     </header>
     <div class="office-grid">
@@ -24,7 +24,7 @@
             <div class="list-group list-group-flush" id="officeTemplates">
                 {% for template in templates %}
                 <button type="button" class="list-group-item list-group-item-action text-break"
-                        data-template-id="{{ template.id }}" aria-pressed="false">{{ template.name }}</button>
+                        data-template-id="{{ template.id }}" data-template-code="{{ template.code }}" aria-pressed="false">{{ template.name }}</button>
                 {% endfor %}
             </div>
             <p class="small text-muted px-3" id="officeNoTemplates" {% if templates %}hidden{% endif %}>没有匹配的模板</p>
@@ -43,8 +43,42 @@
                     {% endfor %}
                 </select>
                 {% endif %}
-                <p class="small text-muted mb-2 mt-3">编辑内容保存到个人导出副本，副本保留 7 天。</p>
-                <button type="button" class="btn btn-sm btn-outline-secondary" id="officeReset" disabled>从当前 PI 重建副本</button>
+                <div id="officeContractFields" {% if not selected or selected.code != 'trade-contract' %}hidden{% endif %}>
+                    <label class="form-label small mt-2" for="officeLoadingPort">装运口岸</label>
+                    <input class="form-control form-control-sm" id="officeLoadingPort" name="contract_loading_port" maxlength="200">
+                    <label class="form-label small mt-2" for="officeDestinationPort">目的口岸</label>
+                    <input class="form-control form-control-sm" id="officeDestinationPort" name="contract_destination_port" maxlength="200">
+                </div>
+                <details class="small mt-3">
+                    <summary>交货与客户费用</summary>
+                    <label class="form-label mt-2" for="officeDelivery">交货期</label>
+                    <input class="form-control form-control-sm" id="officeDelivery" name="delivery_time" list="officeDeliveryOptions" value="{{ pi.delivery_time or '' }}">
+                    <datalist id="officeDeliveryOptions">{% for option in delivery_time_options %}<option value="{{ option.value }}"></option>{% endfor %}</datalist>
+                    <label class="form-label mt-2" for="officeAddress">收货地址</label>
+                    <textarea class="form-control form-control-sm" id="officeAddress" name="shipping_address" rows="2">{{ pi.shipping_address or '' }}</textarea>
+                    <div class="pi-adjustment-row mt-2">
+                        <label class="form-label" for="officeAdjustmentType">客户费用 / 折扣类型</label>
+                        <select class="form-select form-select-sm mb-2" id="officeAdjustmentType" name="shipping_note">
+                            <option value="">— 请选择 —</option>
+                            {% for option in shipping_note_options %}<option value="{{ option.value }}">{{ option.value }}</option>{% endfor %}
+                        </select>
+                        <label class="form-label" for="shipping_cost">金额（{{ pi.currency or 'USD' }}）</label>
+                        <div class="input-group input-group-sm">
+                            <select class="form-select flex-grow-0 w-auto" name="adjustment_operation" id="adjustment_operation" aria-label="加减方式">
+                                <option value="add">加收</option>
+                                <option value="subtract">扣减</option>
+                            </select>
+                            <input class="form-control" id="shipping_cost" name="shipping_cost" type="number" min="0" step="0.01" value="0.00">
+                        </div>
+                    </div>
+                    {% include '_customer_adjustments.html' %}
+                </details>
+                <p class="small text-muted mb-2 mt-3">设置用于生成或重建副本。交货期和收货地址按模板字段显示。</p>
+                <p class="small text-muted mb-2">编辑内容保存到个人导出副本，副本保留 7 天。</p>
+                <div class="d-flex gap-2 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="officeReset" disabled>按设置重建</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="officeRestore" disabled>恢复原始数据</button>
+                </div>
             </form>
         </aside>
         <div class="card office-document">
@@ -63,7 +97,7 @@
             <div class="office-view" id="officeEditorPanel">
                 <div class="office-empty" id="officePlaceholder">
                     <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>
-                    {% if selected %}<button type="button" class="btn btn-outline-primary" id="officeOpenDefault" data-template-id="{{ selected.id }}" hidden>重试打开 {{ selected.name }}</button>{% endif %}
+                    {% if selected %}<button type="button" class="btn btn-outline-primary" id="officeOpenDefault" data-template-id="{{ selected.id }}" data-template-code="{{ selected.code }}" hidden>重试打开 {{ selected.name }}</button>{% endif %}
                 </div>
                 <div class="office-sheet" id="officeEditorMount" hidden></div>
             </div>
@@ -72,5 +106,5 @@
     </div>
 </section>
 <script src="{{ office_url }}/web-apps/apps/api/documents/api.js" defer></script>
-<script src="{{ url_for('static', filename='pi_online_office.js', v='20261201-auto-open') }}" defer></script>
+<script src="{{ url_for('static', filename='pi_online_office.js', v='20261202-export-workbench') }}" defer></script>
 {% endblock %}

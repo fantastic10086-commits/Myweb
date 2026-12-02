@@ -28,7 +28,7 @@
             <i class="bi bi-file-earmark-spreadsheet me-1"></i> 报关资料
         </a>
         {% endif %}
-        <a href="{{ url_for('pi_export', id=pi.id) }}" class="btn btn-outline-primary me-2">
+        <a href="{{ url_for('pi_export', id=pi.id) }}" class="btn btn-outline-primary me-2" target="_blank" rel="noopener">
             <i class="bi bi-box-arrow-up-right me-1"></i> 导出
         </a>
         <a href="{{ url_for('pi_edit', id=pi.id) }}" class="btn btn-warning">

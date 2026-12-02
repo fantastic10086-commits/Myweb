@@ -9375,6 +9375,14 @@ def _pi_export_copy(pi):
     return export_copy
 
 
+def _apply_export_contract_ports(form, export_pi):
+    for field in ('contract_loading_port', 'contract_destination_port'):
+        value = form.get(field, '').strip()
+        if len(value) > 200:
+            raise ValueError('合同口岸信息不能超过 200 字。')
+        setattr(export_pi, field, value)
+
+
 def _apply_export_form(form, export_pi):
     """Apply one-off export edits to a non-ORM copy.
 
@@ -9396,11 +9404,7 @@ def _apply_export_form(form, export_pi):
         except ValueError as exc:
             raise ValueError('日期格式不正确。') from exc
     export_pi.payment_terms = form.get('payment_terms', '').strip()
-    for field in ('contract_loading_port', 'contract_destination_port'):
-        value = form.get(field, '').strip()
-        if len(value) > 200:
-            raise ValueError('合同口岸信息不能超过 200 字。')
-        setattr(export_pi, field, value)
+    _apply_export_contract_ports(form, export_pi)
     export_pi.price_terms = _selectable_or_manual_field(
         'price_terms', form.get('price_terms', export_pi.price_terms or '')
     )
@@ -9515,7 +9519,7 @@ def _export_copy_snapshot(export_pi):
     }
 
 
-def _render_pi_export(export_pi, template, output_format, work_dir, preview=False):
+def _render_pi_export(export_pi, template, output_format, work_dir, preview=False, live_calculations=False):
     sp = Salesperson.query.filter_by(name=export_pi.salesperson).first()
     salesperson_info = {'phone': sp.phone, 'email': sp.email} if sp else {}
     safe_number = secure_filename(export_pi.pi_number) or f'PI-{export_pi.id}'
@@ -9534,6 +9538,7 @@ def _render_pi_export(export_pi, template, output_format, work_dir, preview=Fals
         salesperson_info=salesperson_info,
         upload_dir=app.config['UPLOAD_DIR'],
         fit_contract_text=(template.code == 'trade-contract'),
+        live_calculations=live_calculations,
     )
     if template.code == 'system-default':
         apply_system_default_page_setup(excel_path)
@@ -9596,8 +9601,15 @@ def _build_online_export_workbook(pi, template, work_dir, form):
         if not account:
             raise ValueError('所选收款账户不存在，请重新选择。')
         _apply_bank_snapshot(export_pi, account, '')
+    if 'delivery_time' in form:
+        export_pi.delivery_time = _selectable_or_manual_field('delivery_time', form['delivery_time'])
+    if 'shipping_address' in form:
+        export_pi.shipping_address = form['shipping_address'].strip()
+    if template.code == 'trade-contract':
+        _apply_export_contract_ports(form, export_pi)
+    _apply_customer_adjustment_rows(export_pi, _parse_customer_adjustments(form, export_pi))
     _validate_export_account_brand(export_pi, template)
-    path, _ = _render_pi_export(export_pi, template, 'xlsx', work_dir)
+    path, _ = _render_pi_export(export_pi, template, 'xlsx', work_dir, live_calculations=True)
     with open(path, 'rb') as workbook:
         return workbook.read()
 
@@ -9883,13 +9895,13 @@ def pi_export(id):
     ).get_or_404(id)
     require_pi_access(pi)
 
-    templates = _active_export_templates()
     if request.method == 'GET':
-        selected_template = _export_template(request.args.get('template_id', type=int))
+        template_id = request.args.get('template_id', type=int)
+        if online_office_enabled():
+            return redirect(url_for('online_office.index', pi_id=id, template_id=template_id))
         return render_template(
-            'live_edit_pi.html', pi=pi, templates=templates,
-            selected_template=selected_template,
-            online_office=online_office_enabled(),
+            'live_edit_pi.html', pi=pi, templates=_active_export_templates(),
+            selected_template=_export_template(template_id),
             export_customer_country=english_country(pi.customer.country) if pi.customer else '',
             current_receiving_account=_matching_account_for_pi(pi),
             company_headers={brand: {
@@ -9981,7 +9993,7 @@ def pi_live_edit(id):
     """Keep old bookmarks working; saving through this path is no longer allowed."""
     pi = PI.query.get_or_404(id)
     require_pi_access(pi)
-    return redirect(url_for('pi_export', id=id))
+    return redirect(url_for('pi_export', id=id, template_id=request.args.get('template_id', type=int)))
 
 
 # ═══════════════════════════════════════════════════════════════════════

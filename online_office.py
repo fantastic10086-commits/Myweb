@@ -92,7 +92,7 @@ def _api(service, payload):
 
 def _valid_workbook(blob):
     if len(blob) > MAX_FILE:
-        raise OfficeError('工作簿超过 32 MB，请使用原导出入口。')
+        raise OfficeError('工作簿超过 32 MB，请改用精简模板或缩小图片后重试。')
     try:
         with ZipFile(BytesIO(blob)) as archive:
             names = set(archive.namelist())

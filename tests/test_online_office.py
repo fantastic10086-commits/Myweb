@@ -1,5 +1,6 @@
 """Verify online workbook access, authenticated saves, and revision-based PDF output."""
 from io import BytesIO
+import json
 from urllib.parse import urlsplit
 from unittest import TestCase
 from unittest.mock import patch
@@ -49,8 +50,8 @@ class OnlineOfficeTests(TestCase):
         self.anon = application.app.test_client()
         self.home = f'/pi/{self.pi_id}/office'
 
-    def open(self):
-        response = self.client.post(self.home + '/open', data={'template_id': self.template},
+    def open(self, **fields):
+        response = self.client.post(self.home + '/open', data={'template_id': self.template, **fields},
                                     headers=self.headers)
         self.assertEqual(response.status_code, 200, response.text[:500])
         return response.json
@@ -61,21 +62,57 @@ class OnlineOfficeTests(TestCase):
         return self.anon.post(local_url(config['editorConfig']['callbackUrl']),
                               headers={'Authorization': f'Bearer {token}'}, json={})
 
-    def test_original_page_and_office_opt_in(self):
+    def test_export_entries_use_online_office_when_enabled(self):
         listing = self.client.get('/pi/list').text
         shortcut = f'href="{self.home}" target="_blank" rel="noopener"'
         self.assertLess(listing.index(shortcut), listing.index('装箱单情况'))
-        export = self.client.get(f'/pi/{self.pi_id}/export').text
-        self.assertIn('在线 Excel 编辑', export)
-        self.assertIn(f'href="{self.home}?template_id={self.template}" target="_blank" rel="noopener"', export)
+        export_path = f'/pi/{self.pi_id}/export'
+        direct_export = f'href="{self.home}" class="dropdown-item" target="_blank" rel="noopener"'
+        self.assertIn(direct_export, listing)
+        export = self.client.get(f'{export_path}?template_id={self.template}')
+        self.assertEqual(export.status_code, 302)
+        self.assertEqual(export.location, f'{self.home}?template_id={self.template}')
         page = self.client.get(self.home)
         self.assertEqual(page.status_code, 200)
-        self.assertIn('原导出页', page.text)
+        self.assertIn('返回 PI 列表', page.text)
+        for control in ('PDF 预览', '下载 Excel', '下载 PDF', '恢复原始数据', '收货地址', '目的口岸'):
+            self.assertIn(control, page.text)
         self.assertNotIn(SECRET, page.text)
         with patch.dict(application.app.config, {'ONLINE_OFFICE_URL': ''}):
             self.assertEqual(self.client.get(self.home).status_code, 404)
             self.assertNotIn(shortcut, self.client.get('/pi/list').text)
-            self.assertNotIn('在线 Excel 编辑', self.client.get(f'/pi/{self.pi_id}/export').text)
+            self.assertIn('PI 导出工作台', self.client.get(export_path).text)
+
+    def test_workbook_rebuild_applies_source_options_and_calculates_totals(self):
+        with application.app.app_context():
+            adjustment_types = [value[0] for value in db.session.query(fixture.FieldOption.value)
+                                .filter_by(field_key='shipping_note').order_by(fixture.FieldOption.id).limit(2)]
+        draft = self.open(customer_adjustments_json=json.dumps([
+            {'name': adjustment_types[0], 'amount': 5}, {'name': adjustment_types[1], 'amount': -2},
+        ]))
+        workbook = load_workbook(BytesIO(self.anon.get(local_url(draft['config']['document']['url'])).data))
+        values = [value for row in workbook.active.values for value in row]
+        formulas = [value for value in values if isinstance(value, str) and value.startswith('=ROUND(')]
+        self.assertTrue(any('*' in formula for formula in formulas))
+        self.assertTrue(any('SUM(' in formula for formula in formulas))
+        self.assertTrue(any('+' in formula for formula in formulas))
+        self.assertIn(3, values)
+        self.assertTrue(any('USD +5.00' in str(value) for value in values))
+        self.assertTrue(any('USD -2.00' in str(value) for value in values))
+        workbook.close()
+
+        with application.app.app_context():
+            pi = db.session.get(PI, self.pi_id)
+            self.assertFalse(pi.customer_adjustments)
+            self.assertEqual(pi.total_amount, 10)
+            contract_id = DocumentTemplate.query.filter_by(code='trade-contract').one().id
+        contract = self.open(template_id=contract_id, contract_loading_port='Shanghai',
+                             contract_destination_port='Valparaiso', delivery_time='14 days after deposit')
+        workbook = load_workbook(BytesIO(self.anon.get(local_url(contract['config']['document']['url'])).data))
+        values = ' '.join(str(value) for row in workbook.active.values for value in row)
+        for value in ('Shanghai', 'Valparaiso', '14 days after deposit', '=SUM('):
+            self.assertIn(value, values)
+        workbook.close()
 
     def test_save_pdf_and_excel_use_the_same_private_revision(self):
         draft = self.open()

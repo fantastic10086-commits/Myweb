@@ -12,11 +12,14 @@
     const excelView = element('officeExcelView');
     const pdfView = element('officePdfView');
     const resetButton = element('officeReset');
+    const restoreButton = element('officeRestore');
+    const adjustments = element('customer_adjustments_json');
     const defaultButton = element('officeOpenDefault');
     const actions = ['officeSave', 'officeDownloadExcel', 'officeDownloadPdf'].map(element);
     const csrf = document.querySelector('meta[name=csrf-token]').content;
     let editor, session, pdf, changeEvent = 0;
     let busy = false, ready = false, syncing = false, dirty = false;
+    let originalAdjustments;
 
     function setStatus(message, error = false) {
         status.textContent = message;
@@ -28,7 +31,7 @@
     function setControls() {
         for (const action of [excelView, pdfView, ...actions]) action.disabled = busy || !ready;
         for (const input of [...templates, ...sourceForm.elements]) input.disabled = busy;
-        resetButton.disabled = busy || !session;
+        resetButton.disabled = restoreButton.disabled = busy || !session;
         if (defaultButton) defaultButton.disabled = busy;
         editorPanel.inert = busy;
     }
@@ -104,26 +107,37 @@
         }
     }
 
-    function openTemplate(button, reset = false) {
+    function openTemplate(button, rebuild = '') {
         return run(async () => {
-            if (!window.DocsAPI) throw new Error('在线编辑服务暂不可用，可刷新页面重试，或从原导出页下载。');
-            if (dirty && session && !reset) await saveCopy();
+            if (!window.DocsAPI) throw new Error('在线编辑服务暂不可用，请刷新页面后重试。');
+            if (dirty && session && !rebuild) await saveCopy();
             setStatus('正在打开模板…');
-            const form = new FormData(sourceForm);
-            // FormData omits controls while the action is running.
-            for (const field of sourceForm.elements) form.set(field.name, field.value);
+            const form = new URLSearchParams();
+            if (rebuild !== 'original') {
+                for (const name of ['company_header', 'account_id', 'delivery_time', 'shipping_address']) {
+                    const field = sourceForm.elements.namedItem(name);
+                    if (field) form.set(name, field.value);
+                }
+                if (button.dataset.templateCode === 'trade-contract') {
+                    form.set('contract_loading_port', element('officeLoadingPort').value);
+                    form.set('contract_destination_port', element('officeDestinationPort').value);
+                }
+                if (adjustments.value !== originalAdjustments) form.set(adjustments.name, adjustments.value);
+            }
             form.set('template_id', button.dataset.templateId);
-            if (reset) {
+            if (rebuild) {
                 const current = await statusOfDraft();
                 form.set('reset_key', session.config.document.key);
                 form.set('reset_revision', current.revision);
             }
             const next = await post(root.dataset.openUrl, form);
+            if (rebuild === 'original') sourceForm.reset();
             if (editor) editor.destroyEditor();
             clearPdf();
             setView(false);
             session = next;
             ready = syncing = dirty = false;
+            element('officeContractFields').hidden = button.dataset.templateCode !== 'trade-contract';
             const selected = templates.find(item => item.dataset.templateId === button.dataset.templateId);
             for (const item of templates) {
                 item.classList.toggle('active', item === selected);
@@ -178,7 +192,7 @@
                         if (session !== next) return;
                         ready = false;
                         setControls();
-                        setStatus('在线编辑器无法打开文件，可切换模板或返回原导出页。', true);
+                        setStatus('在线编辑器无法打开文件，可重新选择模板或刷新页面后重试。', true);
                     },
                 },
             };
@@ -232,12 +246,12 @@
 
     for (const item of templates) item.addEventListener('click', () => openTemplate(item));
     if (defaultButton) defaultButton.addEventListener('click', () => openTemplate(defaultButton));
-    resetButton.addEventListener('click', () => {
+    function rebuildTemplate(mode, message) {
         const selected = templates.find(item => item.classList.contains('active'));
-        if (selected && window.confirm('重建会用当前 PI 替换此模板的副本，并清除副本里的修改。继续重建？')) {
-            openTemplate(selected, true);
-        }
-    });
+        if (selected && window.confirm(message)) openTemplate(selected, mode);
+    }
+    resetButton.addEventListener('click', () => rebuildTemplate('settings', '将按左侧设置重建副本，当前副本中的编辑内容将被清除。继续重建？'));
+    restoreButton.addEventListener('click', () => rebuildTemplate('original', '将从原 PI 恢复数据，当前副本中的编辑内容将被清除。继续恢复？'));
     sourceForm.addEventListener('submit', event => event.preventDefault());
     element('officeTemplateSearch').addEventListener('input', event => {
         const value = event.target.value.trim().toLocaleLowerCase();
@@ -251,5 +265,8 @@
         event.returnValue = '';
     });
 
-    if (defaultButton) openTemplate(defaultButton);
+    document.addEventListener('DOMContentLoaded', () => {
+        originalAdjustments = adjustments.value;
+        if (defaultButton) openTemplate(defaultButton);
+    });
 })();

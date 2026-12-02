@@ -13,6 +13,7 @@ import zipfile
 import math
 import unicodedata
 from datetime import date, datetime
+from itertools import chain
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import MergedCell
@@ -674,7 +675,54 @@ def _fit_contract_text(sheet, cells=None):
             cell.alignment = alignment
 
 
-def render_excel_template(template_path, pi, output_path, salesperson_info=None, upload_dir='', fit_contract_text=False):
+def _exact_token_cells(cells, tokens):
+    result = {}
+    for cell in cells:
+        match = _EXACT_TOKEN_RE.match(cell.value) if isinstance(cell.value, str) else None
+        if match and match[1] in tokens:
+            result.setdefault(match[1], []).append(cell)
+    return result
+
+
+def _live_amount_formulas(sheet, item_rows, adjustment):
+    """Use formulas where the template exposes plain numeric input cells."""
+    row_cells = _exact_token_cells(sheet[item_rows[0]], {'item.quantity', 'item.unit_price', 'item.amount'})
+    totals = _exact_token_cells(chain.from_iterable(sheet.iter_rows()), {
+        'product_subtotal', 'other_charges', 'grand_total', 'total_quantity',
+    })
+    formulas = {}
+    qty_columns = row_cells.get('item.quantity', [])
+    if qty_columns:
+        qty = qty_columns[0].column_letter
+        for cell in totals.get('total_quantity', []):
+            formulas[cell.coordinate] = f'=SUM({qty}{item_rows[0]}:{qty}{item_rows[-1]})'
+
+    price_columns = row_cells.get('item.unit_price', [])
+    amount_columns = row_cells.get('item.amount', [])
+    if not (qty_columns and price_columns and amount_columns):
+        return formulas
+
+    price = price_columns[0].column_letter
+    for cell in amount_columns:
+        col = cell.column_letter
+        for row in item_rows:
+            formulas[f'{col}{row}'] = f'=ROUND({qty}{row}*{price}{row},2)'
+
+    amount = amount_columns[0].column_letter
+    item_sum = f'SUM({amount}{item_rows[0]}:{amount}{item_rows[-1]})'
+    subtotal_cells = totals.get('product_subtotal', [])
+    for cell in subtotal_cells:
+        formulas[cell.coordinate] = f'=ROUND({item_sum},2)'
+    subtotal = subtotal_cells[0].coordinate if subtotal_cells else item_sum
+    fees = totals.get('other_charges', [])
+    fee_value = fees[0].coordinate if fees else f'({adjustment:.2f})'
+    for cell in totals.get('grand_total', []):
+        formulas[cell.coordinate] = f'=ROUND({subtotal}+{fee_value},2)'
+    return formulas
+
+
+def render_excel_template(template_path, pi, output_path, salesperson_info=None, upload_dir='',
+                          fit_contract_text=False, live_calculations=False):
     """Fill a trusted .xlsx layout without modifying the source workbook."""
     validate_template(template_path)
     workbook = load_workbook(template_path, data_only=False, read_only=False, keep_links=False)
@@ -718,6 +766,8 @@ def render_excel_template(template_path, pi, output_path, salesperson_info=None,
             if item_rows:
                 template_row = next(iter(item_rows))
                 expanded_rows = _expand_item_row(sheet, template_row, len(items))
+            live_formulas = (_live_amount_formulas(sheet, expanded_rows, fixed_values['other_charges'])
+                             if live_calculations and expanded_rows and items else {})
 
             for item_index, row_number in enumerate(expanded_rows, 1):
                 values = dict(fixed_values)
@@ -742,6 +792,8 @@ def render_excel_template(template_path, pi, output_path, salesperson_info=None,
                 _fit_contract_text(sheet)
             elif text_cells:
                 _fit_contract_text(sheet, cells=text_cells)
+            for coordinate, formula in live_formulas.items():
+                sheet[coordinate] = formula
 
             # Some workbooks created by WPS store print metadata that is lost
             # when openpyxl saves the populated copy.  Re-apply a stable print

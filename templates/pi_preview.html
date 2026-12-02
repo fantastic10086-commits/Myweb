@@ -2,7 +2,7 @@
 <!-- Action buttons -->
 <div class="text-end mb-3" style="max-width:750px;margin:0 auto;">
     {% if pi.pdf_path %}<a href="{{ url_for('pi_download', id=pi.id) }}" class="btn btn-sm btn-danger me-1"><i class="bi bi-file-pdf"></i> 下载 PDF</a>{% endif %}
-    <a href="{{ url_for('pi_live_edit', id=pi.id) }}" class="btn btn-sm btn-success">在线编辑</a>
+    <a href="{{ url_for('pi_live_edit', id=pi.id) }}" class="btn btn-sm btn-success" target="_blank" rel="noopener">在线编辑</a>
 </div>
 
 <div style="max-width:750px;margin:0 auto;font-family:Arial,Helvetica,sans-serif;color:#222;">

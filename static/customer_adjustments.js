@@ -28,7 +28,19 @@
    [type,operation,amount].forEach(control=>control.addEventListener('input',update));remove.addEventListener('click',()=>{rows=rows.filter(r=>r!==row);el.remove();update();});
   }
   let initial=[];try{initial=JSON.parse(hidden.value||document.getElementById('customer-adjustments-initial').textContent||'[]');}catch(_){initial=[];}
-  if(initial.length){const first=initial[0];if(first.name&&!Array.from(firstType.options).some(o=>o.value===first.name))firstType.add(new Option(first.name,first.name));firstType.value=first.name||'';firstAmount.value=Math.abs(Number(first.amount)||0).toFixed(2);firstOperation.value=Number(first.amount)<0?'subtract':'add';initial.slice(1).forEach(addRow);}
+  function loadInitialRows(){
+   list.replaceChildren();
+   rows=[];
+   if(!initial.length)return;
+   const first=initial[0];
+   if(first.name&&!Array.from(firstType.options).some(o=>o.value===first.name))firstType.add(new Option(first.name,first.name));
+   firstType.value=first.name||'';
+   firstAmount.value=Math.abs(Number(first.amount)||0).toFixed(2);
+   firstOperation.value=Number(first.amount)<0?'subtract':'add';
+   initial.slice(1).forEach(addRow);
+  }
+  loadInitialRows();
+  form.addEventListener('reset',()=>queueMicrotask(()=>{loadInitialRows();update();}));
   if(typeof adjustmentUsd!=='undefined'&&typeof toUsd==='function')adjustmentUsd=toUsd(base());
   add.addEventListener('click',()=>{addRow();update();});
   [firstAmount,firstType,firstOperation].forEach(control=>control.addEventListener('input',update));
