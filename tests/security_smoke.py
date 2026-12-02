@@ -1939,11 +1939,21 @@ class SecuritySmokeTests(unittest.TestCase):
         product = next(item for item in matched['items'] if item['name'] == 'Original Product')
         self.assertEqual(product['code'], 'ORIG')
         self.assertEqual(product['product_code'], 'ORIG')
+        detail_url = f'/products/{product["id"]}'
+        self.assertEqual(product['detail_url'], detail_url)
+        details = self.client.get(detail_url)
+        self.assertEqual(details.status_code, 200)
+        for value in ('Original Product', 'ORIG', 'Original spec', '$10.000', '报关资料'):
+            self.assertIn(value, details.text)
+        self.assertNotIn('id="unit_price"', details.text)
+        self.assertEqual(application.app.test_client().get(detail_url).status_code, 302)
+        self.assertEqual(self.client.get('/products/999999999').status_code, 404)
 
         legacy = self.client.get('/api/products/search?q=ORIG').get_json()
         self.assertIsInstance(legacy, list)
         legacy_product = next(item for item in legacy if item['name'] == 'Original Product')
         self.assertEqual(legacy_product['code'], 'ORIG')
+        self.assertNotIn('detail_url', legacy_product)
 
     def test_referenced_product_is_disabled_and_can_be_enabled(self):
         self.login('admin-test')

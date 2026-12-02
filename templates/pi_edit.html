@@ -271,7 +271,8 @@
         totalEl.textContent = '共 ' + total + ' 个产品';
         empty.classList.toggle('d-none', items.length !== 0);
         for (var i = 0; i < items.length; i++) {
-            var p = normalizeProduct(items[i]);
+            var item = items[i];
+            var p = normalizeProduct(item);
             pickerItems[p.id] = p;
             var alreadyAdded = productAlreadySelected(p.id);
             var checked = !!pickerSelections[p.id];
@@ -281,7 +282,7 @@
             tr.innerHTML =
                 '<td class="text-center"><input type="checkbox" class="form-check-input picker-check" aria-label="选择产品"' + (checked ? ' checked' : '') + (alreadyAdded ? ' disabled' : '') + '></td>' +
                 '<td>' + (p.img ? imgTag(p.img, 52) : '<span class="d-inline-flex align-items-center justify-content-center bg-light text-muted rounded" style="width:52px;height:52px;"><i class="bi bi-box"></i></span>') + '</td>' +
-                '<td><div class="fw-semibold">' + escHtml(p.name) + '</div>' + (p.chinese_name ? '<small class="text-muted">' + escHtml(p.chinese_name) + '</small>' : '') + '</td>' +
+                '<td><a href="' + escHtml(item.detail_url) + '" target="_blank" rel="noopener" class="d-block fw-semibold text-break" title="在新标签页查看产品详情">' + escHtml(p.name) + ' <i class="bi bi-box-arrow-up-right small" aria-hidden="true"></i></a>' + (p.chinese_name ? '<small class="text-muted">' + escHtml(p.chinese_name) + '</small>' : '') + '</td>' +
                 '<td><span class="font-monospace">' + escHtml(p.code || '—') + '</span></td>' +
                 '<td class="text-muted">' + escHtml(p.spec || '—') + '</td>' +
                 '<td class="text-end fw-semibold">$' + p.priceUsd.toFixed(3) + (getCurrency() !== 'USD' ? '<br><small class="text-muted">≈ '+getSymbol()+ p.price.toFixed(3) + '</small>' : '') + '</td>' +

@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% block title %}{{ product.name }} · 产品详情{% endblock %}
+
+{% macro field(label, value, width='col-sm-6') %}
+<div class="{{ width }}">
+    <dt class="small text-muted fw-normal mb-1">{{ label }}</dt>
+    <dd class="mb-0 text-break" style="white-space:pre-wrap;">{{ value if value is not none and value != '' else '—' }}</dd>
+</div>
+{% endmacro %}
+
+{% block content %}
+<div class="mb-3">
+    <h1 class="h3 mb-1 text-break">{{ product.name }}</h1>
+    {% if product.chinese_name %}<p class="text-muted mb-1 text-break">{{ product.chinese_name }}</p>{% endif %}
+    {% if not product.active %}<span class="badge bg-secondary">已停用</span>{% endif %}
+</div>
+
+<div class="card mb-3">
+    <div class="card-body p-3 p-md-4">
+        <div class="row g-4 align-items-start">
+            {% if product.image %}
+            <div class="col-md-4">
+                <img src="{{ url_for('uploaded_file', filename=product.image) }}" alt="{{ product.name }}" class="w-100 rounded border bg-white" style="max-height:320px;object-fit:contain;">
+            </div>
+            {% endif %}
+            <div class="{{ 'col-md-8' if product.image else 'col-12' }}">
+                <dl class="row g-3 mb-0">
+                    {{ field('产品编码', product.product_code) }}
+                    {{ field('每件净重（kg）', product.unit_weight_kg) }}
+                    {{ field('美元价格', '$%.3f'|format(product.unit_price or 0)) }}
+                    {{ field('人民币价格', '¥%.2f'|format(product.unit_price_rmb or 0)) }}
+                    {{ field('规格', product.specification, 'col-12') }}
+                    {% if product.notes %}{{ field('备注', product.notes, 'col-12') }}{% endif %}
+                </dl>
+            </div>
+        </div>
+    </div>
+</div>
+
+<details class="card p-3 p-md-4">
+    <summary class="fw-semibold">报关资料</summary>
+    <dl class="row g-3 mt-1 mb-0">
+        {{ field('HS 编码', product.customs_hs_code) }}
+        {{ field('申报单位', product.customs_unit) }}
+        {{ field('中文报关品名', product.customs_name_cn) }}
+        {{ field('英文报关品名', product.customs_name_en) }}
+        {{ field('品牌类型', product.customs_brand_type) }}
+        {{ field('品牌', product.customs_brand) }}
+        {{ field('原产国', product.customs_origin_country) }}
+        {{ field('境内货源地', product.customs_domestic_source) }}
+        {{ field('出口享惠', product.customs_preferential) }}
+        {{ field('征免方式', product.customs_tax_exemption) }}
+        {{ field('用途', product.customs_purpose, 'col-12') }}
+        {% if product.customs_elements %}{{ field('其他申报要素', product.customs_elements, 'col-12') }}{% endif %}
+    </dl>
+</details>
+{% endblock %}

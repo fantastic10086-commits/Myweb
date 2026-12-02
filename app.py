@@ -4811,6 +4811,12 @@ def _product_list_return_url():
     return url_for('product_list', _anchor=anchor, **values)
 
 
+@app.route('/products/<int:id>')
+@login_required
+def product_detail(id):
+    return render_template('product_detail.html', product=db.get_or_404(Product, id))
+
+
 @app.route('/products/<int:id>/edit', methods=['GET', 'POST'])
 @login_required
 def product_edit(id):
@@ -4969,7 +4975,7 @@ def api_product_search():
 
     def serialize(product):
         code = product.product_code or ''
-        return {
+        item = {
             'id': product.id,
             'name': product.name,
             'chinese_name': product.chinese_name or '',
@@ -4982,6 +4988,9 @@ def api_product_search():
             'price_rmb': product.unit_price_rmb or 0,
             'img': product.image or '',
         }
+        if picker_mode:
+            item['detail_url'] = url_for('product_detail', id=product.id)
+        return item
 
     query = Product.query.filter(Product.active.is_(True))
     ordering = ([Product.created_at.desc(), Product.id.desc()] if picker_mode

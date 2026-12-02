@@ -62,7 +62,9 @@ class OnlineOfficeTests(TestCase):
                               headers={'Authorization': f'Bearer {token}'}, json={})
 
     def test_original_page_and_office_opt_in(self):
-        self.assertIn('在线 Excel 编辑', self.client.get(f'/pi/{self.pi_id}/export').text)
+        export = self.client.get(f'/pi/{self.pi_id}/export').text
+        self.assertIn('在线 Excel 编辑', export)
+        self.assertIn(f'href="{self.home}?template_id={self.template}" target="_blank" rel="noopener"', export)
         page = self.client.get(self.home)
         self.assertEqual(page.status_code, 200)
         self.assertIn('原导出页', page.text)
