@@ -324,15 +324,16 @@ class DocumentTemplate(db.Model):
 
 
 class OfficeExportDraft(db.Model):
-    """Private workbook copy and save state for a single PI export template."""
+    """Private workbook copy for a template and optional saved PI version."""
 
     __tablename__ = 'office_export_drafts'
-    __table_args__ = (db.UniqueConstraint('pi_id', 'user_id', 'template_id'),)
+    __table_args__ = (db.UniqueConstraint('pi_id', 'user_id', 'template_id', 'source_version'),)
 
     id = db.Column(db.String(32), primary_key=True)
     pi_id = db.Column(db.Integer, db.ForeignKey('pis.id', ondelete='CASCADE'), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
     template_id = db.Column(db.Integer, nullable=False)
+    source_version = db.Column(db.Integer, nullable=False, server_default='0')
     filename = db.Column(db.String(255), nullable=False)
     workbook = db.deferred(db.Column(db.LargeBinary, nullable=False))
     key = db.Column(db.String(32), nullable=False)

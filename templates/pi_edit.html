@@ -494,6 +494,7 @@
 </script>
 <script src="{{ url_for('static', filename='pi_contacts.js') }}"></script>
 <script src="{{ url_for('static', filename='pi_order_layout.js') }}"></script>
+<script src="{{ url_for('static', filename='pi_edit_export.js', v='20261202') }}"></script>
 {% endblock %}
 
 {% block content %}
@@ -507,7 +508,7 @@
         <a href="{{ url_for('customer_detail', id=pi.customer_id, order_folder=pi.id, _anchor='customer-files') }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">
             <i class="bi bi-folder2-open me-1" aria-hidden="true"></i>订单照片 / 文件夹
         </a>
-        <a href="{{ url_for('pi_export', id=pi.id) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">
+        <a href="{{ export_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary" id="piExportLink">
             <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>导出
         </a>
         <form action="{{ url_for('pi_copy', id=pi.id) }}" method="post" onsubmit="return confirm('复制当前已保存的 PI，生成一份新订单？');">
@@ -541,7 +542,7 @@
     {% endif %}
 </div>
 {% endif %}
-<form enctype="multipart/form-data" method="post" id="pi-form"><input type="hidden" name="version" value="{{ pi.version or 1 }}"><input type="hidden" name="product_order" id="product_order" value=""><div class="row g-4">
+<form enctype="multipart/form-data" method="post" id="pi-form"><input type="hidden" name="version" value="{{ pi.version or 1 }}"><input type="hidden" name="product_order" id="product_order" value=""><input type="hidden" name="prompt_after_save" value="0"><div class="row g-4">
     <div class="col-12">
         <details class="card mb-3" id="editOrderInformation" open><summary class="card-header fw-bold">订单信息（点击收起 / 展开）<span id="editOrderSummary" class="ms-3 text-primary"></span></summary><div class="card-body pi-edit-info">
             <div class="mb-3"><label class="form-label">客户 <span class="text-danger">*</span></label><div class="input-group"><input type="text" class="form-control searchable-input pi-structural-control" id="cust_search" placeholder="输入关键词搜索……" autocomplete="off" value="{{ pi.customer.name if pi.customer else '' }}"><select class="form-select d-none pi-structural-control" id="customer_id" name="customer_id" required><option value="">— 请选择客户 —</option>{% for c in customers %}<option value="{{ c.id }}" data-name="{{ c.name }}" data-label="{{ c.name }}{% if c.contact_person %} - {{ c.contact_person }}{% endif %}" data-sp="{{ c.salesperson or '' }}" data-address="{{ c.address or '' }}" data-notes="{{ c.notes or '' }}" {% if pi.customer_id == c.id %}selected{% endif %}>{{ c.name }}{% if c.contact_person %} - {{ c.contact_person }}{% endif %}{% if c.country %} ({{ c.country }}){% endif %}</option>{% endfor %}</select><button type="button" class="btn btn-outline-primary pi-structural-control" data-bs-toggle="modal" data-bs-target="#quickAddCustomerModal" title="快速新增客户"><i class="bi bi-plus-lg"></i></button></div><div class="searchable-dropdown dropdown-menu w-100" id="cust_dropdown" style="max-height:200px;overflow-y:auto;"></div></div>
@@ -616,6 +617,29 @@
         <div class="mt-3 text-end"><button type="submit" class="btn btn-warning btn-lg"><i class="bi bi-save me-1"></i> 更新 PI 并重新生成 PDF</button></div>
     </div>
 </div></form>
+
+<div class="modal fade" id="piUnsavedExport" tabindex="-1" aria-labelledby="piUnsavedExportTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+        <div class="modal-header"><h2 class="modal-title h5" id="piUnsavedExportTitle">订单有未保存的修改</h2></div>
+        <div class="modal-body">请先保存订单，再导出最新版本。</div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">继续编辑</button>
+            <button type="button" class="btn btn-primary" id="piSaveBeforeExport">先保存</button>
+        </div>
+    </div></div>
+</div>
+{% if show_export_prompt %}
+<div class="modal fade" id="piSavedExport" tabindex="-1" aria-labelledby="piSavedExportTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+        <div class="modal-header"><h2 class="modal-title h5" id="piSavedExportTitle">是否导出刚保存的版本？</h2></div>
+        <div class="modal-body">订单已保存。立即导出将在新标签页打开这次保存的版本。</div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">稍后</button>
+            <a href="{{ export_url }}" target="_blank" rel="noopener" class="btn btn-primary" id="piExportSavedVersion">立即导出</a>
+        </div>
+    </div></div>
+</div>
+{% endif %}
 
 {% if pi.expenses %}
 <details class="card mt-3">

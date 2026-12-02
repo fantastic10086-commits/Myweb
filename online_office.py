@@ -25,6 +25,23 @@ DRAFT_AGE = timedelta(days=7)
 SAVE_TIMEOUT = timedelta(seconds=55)
 
 
+def migrate_office_draft_versions(engine):
+    """Expand the existing SQLite uniqueness constraint, keeping all private copies."""
+    with engine.begin() as connection:
+        connection.exec_driver_sql('BEGIN IMMEDIATE')
+        columns = [row[1] for row in connection.exec_driver_sql('PRAGMA table_info(office_export_drafts)')]
+        if not columns or 'source_version' in columns:
+            return
+        connection.exec_driver_sql('ALTER TABLE office_export_drafts RENAME TO office_export_drafts_previous')
+        connection.exec_driver_sql('DROP INDEX IF EXISTS ix_office_export_drafts_updated_at')
+        OfficeExportDraft.__table__.create(connection)
+        fields = ', '.join(column.name for column in OfficeExportDraft.__table__.columns
+                           if column.name in columns)
+        connection.exec_driver_sql(f'INSERT INTO office_export_drafts ({fields}) '
+                                   f'SELECT {fields} FROM office_export_drafts_previous')
+        connection.exec_driver_sql('DROP TABLE office_export_drafts_previous')
+
+
 class OfficeError(Exception):
     pass
 
@@ -185,8 +202,9 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
         templates = active_templates()
         selected = next((item for item in templates if item.id == request.args.get('template_id', type=int)),
                         templates[0] if templates else None)
+        source_version = max(0, request.args.get('source_version', 0, type=int))
         return render_template('pi_online_office.html', pi=pi, templates=templates, selected=selected,
-                               office_url=current_app.config['ONLINE_OFFICE_URL'])
+                               office_url=current_app.config['ONLINE_OFFICE_URL'], source_version=source_version)
 
     @bp.post('/pi/<int:pi_id>/office/open')
     @login_required
@@ -195,19 +213,32 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
         user = current_user()
         template = DocumentTemplate.query.filter_by(id=request.form.get('template_id', type=int),
                                                     active=True, template_type='xlsx').first_or_404()
+        source_version = request.form.get('source_version', 0, type=int)
+        if not 0 <= source_version <= 2**63 - 1:
+            abort(400)
         now = datetime.utcnow()
-        matches = OfficeExportDraft.query.filter_by(pi_id=pi.id, user_id=user.id, template_id=template.id)
+        matches = OfficeExportDraft.query.filter_by(pi_id=pi.id, user_id=user.id, template_id=template.id,
+                                                   source_version=source_version)
         draft = matches.filter(OfficeExportDraft.updated_at >= now - DRAFT_AGE).first()
         reset_key = request.form.get('reset_key')
         reset_revision = request.form.get('reset_revision', type=int)
         workbook = None
+        stale_source = '订单版本已更新。请返回 PI 编辑页，从最新订单重新导出。'
         if draft is None or reset_key:
+            if source_version and source_version != (pi.version or 1):
+                return jsonify(error=stale_source), 409
             try:
                 with TemporaryDirectory(prefix='pi-office-') as work_dir:
                     workbook = _valid_workbook(build_workbook(pi, template, work_dir, request.form))
             except (TemplateError, ValueError, OfficeError) as exc:
                 return jsonify(error=str(exc)), 400
         db.session.connection().exec_driver_sql('BEGIN IMMEDIATE')
+        if source_version and workbook is not None:
+            current = db.session.query(PI.version, PI.salesperson, PI.deleted_at).filter_by(id=pi_id).one_or_none()
+            if not current or current.deleted_at or (user.role != 'admin' and current.salesperson != user.salesperson_name):
+                abort(404)
+            if source_version != (current.version or 1):
+                return jsonify(error=stale_source), 409
         OfficeExportDraft.query.filter(OfficeExportDraft.updated_at < now - DRAFT_AGE).delete()
         draft = matches.populate_existing().first()
         if reset_key:
@@ -225,6 +256,7 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
                 return jsonify(error='副本已过期，请重新打开模板。'), 409
             draft = OfficeExportDraft(id=uuid4().hex, key=uuid4().hex,
                                       pi_id=pi.id, user_id=user.id, template_id=template.id,
+                                      source_version=source_version,
                                       filename=order_filename(pi, template.code, 'xlsx', template_name=template.name),
                                       workbook=workbook)
             db.session.add(draft)
@@ -235,6 +267,9 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
             draft.key, draft.closed = uuid4().hex, False
             draft.save_request, draft.save_state = '', 'saved'
         draft.updated_at = now
+        draft_versions = [version for version, in db.session.query(OfficeExportDraft.source_version)
+                          .filter_by(pi_id=pi.id, user_id=user.id, template_id=template.id)
+                          .order_by(OfficeExportDraft.source_version.desc())]
         db.session.commit()
         prefix = current_app.config['ONLINE_OFFICE_PI_ORIGIN']
         config = {
@@ -249,7 +284,7 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
                              'customization': {'forcesave': False}},
         }
         config['token'] = _signed(config)
-        return jsonify(config=config, filename=draft.filename, **_revision(draft),
+        return jsonify(config=config, filename=draft.filename, draftVersions=draft_versions, **_revision(draft),
                        statusUrl=url_for('online_office.status', draft_id=draft.id),
                        saveUrl=url_for('online_office.save', draft_id=draft.id),
                        outputUrl=url_for('online_office.output', draft_id=draft.id))

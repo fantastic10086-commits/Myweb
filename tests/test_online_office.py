@@ -7,9 +7,12 @@ from unittest.mock import patch
 
 import jwt
 from openpyxl import load_workbook
+from sqlalchemy import create_engine
+from sqlalchemy.schema import CreateTable
 
 import security_smoke as fixture
 from models import DocumentTemplate, OfficeExportDraft, PI, db
+from online_office import migrate_office_draft_versions
 
 
 application = fixture.application
@@ -21,6 +24,40 @@ SECRET = 'test-only-office-key-0123456789012'
 def local_url(url):
     parts = urlsplit(url)
     return parts.path + ('?' + parts.query if parts.query else '')
+
+
+class OfficeVersionMigrationTests(TestCase):
+    def test_migration_preserves_legacy_draft_and_accepts_new_slots(self):
+        engine = create_engine('sqlite://')
+        self.addCleanup(engine.dispose)
+        legacy_schema = str(CreateTable(OfficeExportDraft.__table__).compile(engine))
+        legacy_schema = '\n'.join(line for line in legacy_schema.splitlines() if 'source_version INTEGER' not in line)
+        legacy_schema = legacy_schema.replace('template_id, source_version)', 'template_id)')
+        with engine.begin() as connection:
+            connection.exec_driver_sql('CREATE TABLE pis (id INTEGER PRIMARY KEY)')
+            connection.exec_driver_sql('CREATE TABLE users (id INTEGER PRIMARY KEY)')
+            connection.exec_driver_sql('INSERT INTO pis VALUES (1)')
+            connection.exec_driver_sql('INSERT INTO users VALUES (2)')
+            connection.exec_driver_sql(legacy_schema)
+            connection.exec_driver_sql('CREATE INDEX ix_office_export_drafts_updated_at ON office_export_drafts (updated_at)')
+            connection.exec_driver_sql("""
+                INSERT INTO office_export_drafts (id, pi_id, user_id, template_id, filename,
+                    workbook, key, closed, revision, save_request, save_state, updated_at)
+                VALUES ('original', 1, 2, 3, 'order.xlsx', X'0102', 'original-key',
+                    0, 4, '', 'saved', '2026-12-02')
+            """)
+        migrate_office_draft_versions(engine)
+        migrate_office_draft_versions(engine)
+        with engine.begin() as connection:
+            self.assertEqual(connection.exec_driver_sql(
+                'SELECT id, workbook, key, revision, source_version FROM office_export_drafts'
+            ).one(), ('original', b'\x01\x02', 'original-key', 4, 0))
+            connection.exec_driver_sql("""
+                INSERT INTO office_export_drafts (id, pi_id, user_id, template_id, filename,
+                    workbook, key, closed, revision, save_request, save_state, updated_at, source_version)
+                VALUES ('new', 1, 2, 3, 'order.xlsx', X'0304', 'new-key',
+                    0, 1, '', 'saved', '2026-12-02', 2)
+            """)
 
 
 class OnlineOfficeTests(TestCase):
@@ -214,4 +251,49 @@ class OnlineOfficeTests(TestCase):
         finally:
             with application.app.app_context():
                 db.session.get(PI, self.pi_id).notes = ''
+                db.session.commit()
+
+    def test_saved_order_export_opens_new_version_and_keeps_previous_copy(self):
+        original = self.open()
+        original_url = local_url(original['config']['document']['url'])
+        original_book = self.anon.get(original_url).data
+        edit_path = f'/pi/{self.pi_id}/edit'
+        with application.app.app_context():
+            pi = db.session.get(PI, self.pi_id)
+            version = pi.version
+            original_notes = pi.notes
+        invalid = self.client.post(edit_path, headers=self.headers, data={
+            'version': version, 'exchange_rate': 0, 'prompt_after_save': '1',
+        })
+        self.assertEqual(invalid.location, edit_path)
+        with application.app.app_context():
+            pi = db.session.get(PI, self.pi_id)
+            pi.notes = 'Updated original order for versioned export'
+            pi.version += 1
+            db.session.commit()
+        try:
+            edit = self.client.get(f'{edit_path}?saved_version={version + 1}')
+            self.assertIn('是否导出刚保存的版本？', edit.text)
+            self.assertNotIn('是否导出刚保存的版本？', self.client.get(edit_path).text)
+            export = self.client.get(f'/pi/{self.pi_id}/export?source_version={version + 1}')
+            self.assertEqual(export.location, f'{self.home}?source_version={version + 1}')
+            latest = self.open(source_version=version + 1)
+            self.assertNotEqual(latest['config']['document']['key'], original['config']['document']['key'])
+            self.assertEqual(latest['draftVersions'], [version + 1, 0])
+            self.assertEqual(self.open(source_version=version + 1)['statusUrl'], latest['statusUrl'])
+            self.assertEqual(self.open()['statusUrl'], original['statusUrl'])
+            self.assertEqual(self.anon.get(original_url).data, original_book)
+            workbook = load_workbook(BytesIO(self.anon.get(local_url(latest['config']['document']['url'])).data))
+            with self.subTest('workbook contains the newly saved order'):
+                self.assertIn('Updated original order for versioned export', str(list(workbook.active.values)))
+            workbook.close()
+            stale = self.client.post(self.home + '/open', data={
+                'template_id': self.template, 'source_version': version,
+            }, headers=self.headers)
+            self.assertEqual(stale.status_code, 409)
+        finally:
+            with application.app.app_context():
+                pi = db.session.get(PI, self.pi_id)
+                pi.notes = original_notes
+                pi.version = version
                 db.session.commit()

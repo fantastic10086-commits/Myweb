@@ -63,7 +63,7 @@ from departments import (
     department_choices, department_salespeople, department_today, department_totals,
     register_departments, seed_default_department,
 )
-from online_office import online_office_enabled, register_online_office
+from online_office import migrate_office_draft_versions, online_office_enabled, register_online_office
 from list_preferences import FILTERS as LIST_FILTERS, register_list_preferences
 from order_list_sorting import sort_order_list
 from order_activity import effective_order_updates
@@ -1452,6 +1452,7 @@ def create_app():
         with db.engine.connect() as connection:
             connection.exec_driver_sql('PRAGMA journal_mode=WAL')
         migrate_payroll_accounts(db.engine)
+        migrate_office_draft_versions(db.engine)
         db.create_all()
         _migrate_db()
         seed_currencies()
@@ -8962,10 +8963,15 @@ def pi_edit(id):
     downstream_impact = _pi_downstream_impact(pi)
 
     def render_edit_page():
+        current_version = pi.version or 1
+        export_url = url_for('pi_export', id=pi.id,
+                             source_version=current_version if online_office_enabled() else None)
+        show_export_prompt = request.method == 'GET' and request.args.get('saved_version', type=int) == current_version
         response = make_response(render_template(
             'pi_edit.html', pi=pi, customers=customers,
             existing_items=existing_items, preload_products=preload,
             downstream_impact=downstream_impact,
+            export_url=export_url, show_export_prompt=show_export_prompt,
         ))
         response.headers['Cache-Control'] = 'no-store'
         return response
@@ -9197,6 +9203,8 @@ def pi_edit(id):
         _audit('update', 'pi', pi.id, summary, before=before, after=after)
         db.session.commit()
         flash(f'PI {pi.pi_number} 已更新并重新生成 PDF。', 'success')
+        if request.form.get('prompt_after_save') == '1':
+            return redirect(url_for('pi_edit', id=pi.id, saved_version=pi.version))
         return redirect(url_for('pi_edit', id=pi.id))
 
     # GET request
@@ -9892,7 +9900,8 @@ def pi_export(id):
     if request.method == 'GET':
         template_id = request.args.get('template_id', type=int)
         if online_office_enabled():
-            return redirect(url_for('online_office.index', pi_id=id, template_id=template_id))
+            return redirect(url_for('online_office.index', pi_id=id, template_id=template_id,
+                                    source_version=request.args.get('source_version', type=int)))
         return render_template(
             'live_edit_pi.html', pi=pi, templates=_active_export_templates(),
             selected_template=_export_template(template_id),

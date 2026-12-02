@@ -15,6 +15,7 @@
     const restoreButton = element('officeRestore');
     const adjustments = element('customer_adjustments_json');
     const defaultButton = element('officeOpenDefault');
+    const versionSelect = element('officeVersion');
     const actions = ['officeSave', 'officeDownloadExcel', 'officeDownloadPdf'].map(element);
     const csrf = document.querySelector('meta[name=csrf-token]').content;
     let editor, session, pdf, changeEvent = 0;
@@ -112,7 +113,7 @@
             if (!window.DocsAPI) throw new Error('在线编辑服务暂不可用，请刷新页面后重试。');
             if (dirty && session && !rebuild) await saveCopy();
             setStatus('正在打开模板…');
-            const form = new URLSearchParams();
+            const form = new URLSearchParams({ source_version: root.dataset.sourceVersion });
             if (rebuild !== 'original') {
                 for (const name of ['company_header', 'account_id', 'delivery_time', 'shipping_address']) {
                     const field = sourceForm.elements.namedItem(name);
@@ -132,6 +133,11 @@
             }
             const next = await post(root.dataset.openUrl, form);
             if (rebuild === 'original') sourceForm.reset();
+            const versions = next.draftVersions || [];
+            versionSelect.replaceChildren(...versions.map(version =>
+                new Option(version ? `订单版本 ${version}` : '原导出副本', version)));
+            versionSelect.value = root.dataset.sourceVersion;
+            element('officeVersions').hidden = versions.length < 2;
             if (editor) editor.destroyEditor();
             clearPdf();
             setView(false);
@@ -172,7 +178,8 @@
                             ready = false;
                             setStatus('正在重新打开已保存的版本…');
                             const previousKey = session.config.document.key;
-                            const reopen = new URLSearchParams({ template_id: button.dataset.templateId });
+                            const reopen = new URLSearchParams({ template_id: button.dataset.templateId,
+                                source_version: root.dataset.sourceVersion });
                             for (let attempt = 0; attempt < 20; attempt += 1) {
                                 const latest = await post(root.dataset.openUrl, reopen);
                                 if (latest.config.document.key !== previousKey) {
@@ -253,6 +260,14 @@
     resetButton.addEventListener('click', () => rebuildTemplate('settings', '将按左侧设置重建副本，当前副本中的编辑内容将被清除。继续重建？'));
     restoreButton.addEventListener('click', () => rebuildTemplate('original', '将从原 PI 恢复数据，当前副本中的编辑内容将被清除。继续恢复？'));
     sourceForm.addEventListener('submit', event => event.preventDefault());
+    versionSelect.addEventListener('change', () => {
+        const selected = templates.find(item => item.classList.contains('active'));
+        const url = new URL(window.location.href);
+        url.searchParams.set('template_id', selected.dataset.templateId);
+        url.searchParams.set('source_version', versionSelect.value);
+        window.location.assign(url);
+        versionSelect.value = root.dataset.sourceVersion;
+    });
     element('officeTemplateSearch').addEventListener('input', event => {
         const value = event.target.value.trim().toLocaleLowerCase();
         for (const item of templates) item.hidden = !item.textContent.toLocaleLowerCase().includes(value);
