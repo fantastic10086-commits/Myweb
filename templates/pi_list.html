@@ -141,8 +141,8 @@
                     {% for pi in pis %}
                     <tr id="pi-row-{{ pi.id }}">
                         <td>
-                            <a href="{{ url_for('pi_detail', id=pi.id) }}" class="text-decoration-none fw-bold"
-                               title="预览 {{ pi.pi_number }}">{{ pi.pi_number }}</a>
+                            <a href="{{ url_for('pi_edit', id=pi.id) }}" class="text-decoration-none fw-bold"
+                               title="编辑 {{ pi.pi_number }}">{{ pi.pi_number }}</a>
                         </td>
                         <td>
                             {% if pi.customer %}

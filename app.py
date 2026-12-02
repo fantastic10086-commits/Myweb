@@ -7637,16 +7637,8 @@ def packing_list_compact_export_pdf(pi_id):
 @app.route('/pi/<int:id>')
 @login_required
 def pi_detail(id):
-    pi = PI.query.options(
-        joinedload(PI.customer),
-        joinedload(PI.items).joinedload(PIItem.product),
-    ).get_or_404(id)
-    require_pi_access(pi)
-    resp = make_response(render_template('pi_detail.html', pi=pi))
-    resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
-    resp.headers['Pragma'] = 'no-cache'
-    resp.headers['Expires'] = '0'
-    return resp
+    require_pi_access(PI.query.get_or_404(id))
+    return redirect(url_for('pi_edit', id=id))
 
 
 @app.route('/pi/<int:pi_id>/customs-documents', methods=['GET', 'POST'])
@@ -8970,11 +8962,13 @@ def pi_edit(id):
     downstream_impact = _pi_downstream_impact(pi)
 
     def render_edit_page():
-        return render_template(
+        response = make_response(render_template(
             'pi_edit.html', pi=pi, customers=customers,
             existing_items=existing_items, preload_products=preload,
             downstream_impact=downstream_impact,
-        )
+        ))
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     if request.method == 'POST':
         if _submitted_version(pi) != (pi.version or 1):
@@ -9203,7 +9197,7 @@ def pi_edit(id):
         _audit('update', 'pi', pi.id, summary, before=before, after=after)
         db.session.commit()
         flash(f'PI {pi.pi_number} 已更新并重新生成 PDF。', 'success')
-        return redirect(url_for('pi_detail', id=pi.id))
+        return redirect(url_for('pi_edit', id=pi.id))
 
     # GET request
     return render_edit_page()

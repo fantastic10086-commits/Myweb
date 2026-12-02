@@ -306,6 +306,9 @@
         <div class="modal-body" id="piPreviewBody"><div class="text-center py-5"><div class="spinner-border text-primary"></div></div></div>
     </div></div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
 <script>
 var followDefaults = {{ follow_up_defaults|tojson }};
 var requestedTab = window.location.hash;

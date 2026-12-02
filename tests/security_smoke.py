@@ -489,7 +489,7 @@ class SecuritySmokeTests(unittest.TestCase):
             self.assertEqual(workbook.active['A2'].number_format, '#,##0.000')
             self.assertEqual(workbook.active['B2'].value, 'USD 1.235')
             workbook.close()
-        detail = self.client.get(response.location).get_data(as_text=True)
+        detail = self.client.get(response.location, follow_redirects=True).get_data(as_text=True)
         self.assertIn('1.235', detail)
 
     def test_submitted_pi_items_preserve_explicit_selection_order(self):
@@ -837,6 +837,10 @@ class SecuritySmokeTests(unittest.TestCase):
                 pi_id=pi.id, amount=25, fee=0,
                 order_no='PI-EDIT-PROTECTED-PAYMENT',
             ))
+            expense = Expense(pi=pi, category='报关费', amount=10, currency='RMB',
+                              attachment='protected-expense.png')
+            db.session.add(expense)
+            pi.customs_required = True
             pi.received_amount = 25
             pi.paid = True
             db.session.commit()
@@ -850,6 +854,7 @@ class SecuritySmokeTests(unittest.TestCase):
             extra_item_id = extra_item.id
             extra_product_id = extra_product.id
             supplier_id = supplier.id
+            expense_id = expense.id
 
         def edit_data(client, *, protected_qty=2, include_protected=True,
                       unlock=False, reason='', note=''):
@@ -894,8 +899,18 @@ class SecuritySmokeTests(unittest.TestCase):
 
         try:
             self.login('alice')
-            page = self.client.get(f'/pi/{pi_id}/edit')
+            edit_url = f'/pi/{pi_id}/edit'
+            self.assertEqual(self.client.get(f'/pi/{pi_id}').location, edit_url)
+            page = self.client.get(edit_url)
             html = page.get_data(as_text=True)
+            self.assertTrue(page.cache_control.no_store)
+            self.assertIn('返回 PI 列表', html)
+            self.assertIn(f'order_folder={pi_id}#customer-files', html)
+            self.assertIn(f'href="/pi/{pi_id}/export" target="_blank"', html)
+            self.assertIn(f'<form action="/pi/{pi_id}/copy" method="post"', html)
+            self.assertIn('订单真实成本（内部）', html)
+            self.assertIn(f'href="/expenses/{expense_id}/attachment"', html)
+            self.assertIn(f'href="/pi/{pi_id}/customs-documents"', html)
             self.assertIn('该 PI 已有下游业务记录，结构信息已锁定', html)
             self.assertIn('回款 1 笔', html)
             self.assertIn('采购 1 行 / 1 家供应商', html)
@@ -919,6 +934,10 @@ class SecuritySmokeTests(unittest.TestCase):
                     data=edit_data(self.client, note='allowed notes-only edit'),
                 )
             self.assertEqual(notes_only.status_code, 302)
+            self.assertEqual(notes_only.location, edit_url)
+            updated_page = self.client.get(edit_url).get_data(as_text=True)
+            self.assertIn('已更新并重新生成 PDF', updated_page)
+            self.assertIn('allowed notes-only edit</textarea>', updated_page)
             with application.app.app_context():
                 current = db.session.get(PI, pi_id)
                 self.assertEqual(current.notes, 'allowed notes-only edit')
@@ -2882,7 +2901,7 @@ class SecuritySmokeTests(unittest.TestCase):
         self.assertEqual(receipt_response.status_code, 200)
         self.assertEqual(receipt_response.mimetype, 'image/png')
         self.assertIn('no-store', receipt_response.headers.get('Cache-Control', ''))
-        detail_html = self.client.get(f'/pi/{self.alice_pi}').get_data(as_text=True)
+        detail_html = self.client.get(f'/pi/{self.alice_pi}', follow_redirects=True).get_data(as_text=True)
         self.assertIn('订单真实成本（内部）', detail_html)
         self.assertIn('查看图片', detail_html)
         denied = self.client.post('/api/expenses', data={
