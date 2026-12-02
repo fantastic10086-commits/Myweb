@@ -21,7 +21,6 @@
     const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
     let editor, session, pdf, changeEvent = 0;
     let busy = false, ready = false, syncing = false, dirty = false;
-    let editorInteracted = false;
     let originalAdjustments;
 
     function setStatus(message, error = false) {
@@ -72,14 +71,6 @@
         return (await fetchOffice(session.statusUrl)).json();
     }
 
-    function noteEditorFocus() {
-        if (ready && !editorPanel.hidden && document.activeElement?.tagName === 'IFRAME' &&
-            mount.contains(document.activeElement)) editorInteracted = true;
-    }
-
-    window.addEventListener('blur', () => setTimeout(noteEditorFocus, 0));
-    root.addEventListener('pointerdown', noteEditorFocus, true);
-
     async function saveCopy() {
         setStatus('正在保存编辑副本…');
         if (!editorPanel.hidden) await delay(300);
@@ -107,7 +98,6 @@
             }
             if (syncing || changeEvent !== changeAtSave) continue;
 
-            if (state.revision !== previousRevision) editorInteracted = false;
             dirty = false;
             setStatus('副本已保存');
             return state.revision;
@@ -117,7 +107,6 @@
 
     async function run(action) {
         if (busy) return;
-        noteEditorFocus();
         busy = true;
         setControls();
         try {
@@ -165,7 +154,6 @@
             setView(false);
             session = next;
             ready = syncing = dirty = false;
-            editorInteracted = false;
             element('officeContractFields').hidden = button.dataset.templateCode !== 'trade-contract';
             const selected = templates.find(item => item.dataset.templateId === button.dataset.templateId);
             for (const item of templates) {
@@ -210,7 +198,6 @@
                                     clearPdf();
                                     setView(false);
                                     syncing = dirty = false;
-                                    editorInteracted = false;
                                     editor.refreshFile(latest.config);
                                     return;
                                 }
@@ -248,15 +235,6 @@
 
     async function makePdf() {
         const revision = await saveCopy();
-        // An unfinished edit inside the iframe is not reported by the editor's save events.
-        if (!editorPanel.hidden && editorInteracted) {
-            const proceed = window.confirm('暂未检测到新的已保存修改。如果还在输入单元格，请取消并按回车确认。要使用当前已保存的版本生成 PDF 吗？');
-            if (!proceed) {
-                setStatus('请在 Excel 中按回车确认单元格内容，再生成 PDF。');
-                return null;
-            }
-            editorInteracted = false;
-        }
         if (dirty) throw new Error('检测到新的 Excel 修改，请重新生成 PDF。');
         if (!pdf || pdf.revision !== revision) {
             setStatus('正在生成 PDF…');
@@ -272,7 +250,8 @@
 
     excelView.addEventListener('click', () => setView(false));
     pdfView.addEventListener('click', () => run(async () => {
-        if (await makePdf()) setView(true);
+        await makePdf();
+        setView(true);
     }));
     element('officeSave').addEventListener('click', () => run(saveCopy));
     element('officeDownloadExcel').addEventListener('click', () => run(async () => {
@@ -282,7 +261,7 @@
     }));
     element('officeDownloadPdf').addEventListener('click', () => run(async () => {
         const preview = await makePdf();
-        if (preview) download(preview.url, session.filename.replace(/\.xlsx$/i, '.pdf'));
+        download(preview.url, session.filename.replace(/\.xlsx$/i, '.pdf'));
     }));
 
     for (const item of templates) item.addEventListener('click', () => openTemplate(item));
