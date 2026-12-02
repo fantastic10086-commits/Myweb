@@ -62,6 +62,9 @@ class OnlineOfficeTests(TestCase):
                               headers={'Authorization': f'Bearer {token}'}, json={})
 
     def test_original_page_and_office_opt_in(self):
+        listing = self.client.get('/pi/list').text
+        shortcut = f'href="{self.home}" target="_blank" rel="noopener"'
+        self.assertLess(listing.index(shortcut), listing.index('装箱单情况'))
         export = self.client.get(f'/pi/{self.pi_id}/export').text
         self.assertIn('在线 Excel 编辑', export)
         self.assertIn(f'href="{self.home}?template_id={self.template}" target="_blank" rel="noopener"', export)
@@ -71,6 +74,7 @@ class OnlineOfficeTests(TestCase):
         self.assertNotIn(SECRET, page.text)
         with patch.dict(application.app.config, {'ONLINE_OFFICE_URL': ''}):
             self.assertEqual(self.client.get(self.home).status_code, 404)
+            self.assertNotIn(shortcut, self.client.get('/pi/list').text)
             self.assertNotIn('在线 Excel 编辑', self.client.get(f'/pi/{self.pi_id}/export').text)
 
     def test_save_pdf_and_excel_use_the_same_private_revision(self):

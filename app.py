@@ -6787,6 +6787,7 @@ def pi_list():
                            customs_status_label=customs_labels.get(customs_status, ''),
                            filtered_totals=filtered_totals,
                            payment_account_ids=payment_account_ids,
+                           online_office=online_office_enabled(),
                            payment_token=uuid.uuid4().hex, **sorting))
     resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     resp.headers['Pragma'] = 'no-cache'
