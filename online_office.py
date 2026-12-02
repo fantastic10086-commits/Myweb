@@ -16,6 +16,7 @@ import jwt
 from document_export import TemplateError
 from export_filenames import order_filename
 from models import DocumentTemplate, OfficeExportDraft, PI, User, db
+from office_pdf_images import prepare_pdf_workbook
 
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -267,7 +268,8 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
             abort(403)
         if revision is not None and revision != draft.revision:
             abort(409)
-        return _file_response(draft.workbook, draft.filename, XLSX)
+        workbook = prepare_pdf_workbook(draft.workbook) if revision is not None else draft.workbook
+        return _file_response(workbook, draft.filename, XLSX)
 
     @bp.post('/office/export/<draft_id>/callback')
     @csrf.exempt
@@ -355,7 +357,7 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
         name = draft.filename.removesuffix('.xlsx') + '.pdf'
         conversion = _api('converter', {
             'async': False, 'filetype': 'xlsx', 'outputtype': 'pdf',
-            'key': f'{draft.id}-{draft.revision}', 'title': draft.filename,
+            'key': f'{draft.id}-{draft.revision}-photos-v1', 'title': draft.filename,
             'url': _file_url(draft, current_user(), exact=True),
         })
         file_url = conversion.get('fileUrl')

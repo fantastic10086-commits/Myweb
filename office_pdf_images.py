@@ -1,0 +1,92 @@
+"""Fit generated PI photos for the ONLYOFFICE PDF renderer."""
+from io import BytesIO
+import re
+from xml.dom import Node, minidom
+from xml.parsers.expat import ExpatError
+from zipfile import ZipFile
+
+
+_DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing'
+_DRAWING_FILE = re.compile(r'xl/drawings/drawing\d+\.xml')
+_PHOTO_NAME = re.compile(r'Image \d+')
+
+
+def _child(element, name):
+    return next((child for child in element.childNodes
+                 if child.nodeType == Node.ELEMENT_NODE
+                 and child.namespaceURI == _DRAWING_NS and child.localName == name), None)
+
+
+def _fit_photo(anchor):
+    photo = _child(anchor, 'pic')
+    properties = _child(photo, 'nvPicPr') if photo else None
+    description = _child(properties, 'cNvPr') if properties else None
+    if (not description or description.getAttribute('descr') != 'Picture'
+            or not _PHOTO_NAME.fullmatch(description.getAttribute('name'))):
+        return False
+
+    start, end = _child(anchor, 'from'), _child(anchor, 'to')
+    if start is None or end is None:
+        return False
+    start_nodes = [_child(start, key) for key in ('col', 'row', 'colOff', 'rowOff')]
+    end_nodes = [_child(end, key) for key in ('col', 'row', 'colOff', 'rowOff')]
+    try:
+        col, row, left, top = (int(node.firstChild.data) for node in start_nodes)
+        right_col, bottom_row, right, bottom = (int(node.firstChild.data) for node in end_nodes)
+    except (AttributeError, ValueError):
+        return False
+    if col != right_col or row != bottom_row or not (0 < left < right and 0 < top < bottom):
+        return False
+
+    # Generated photos are centered in their cell so the paired offsets sum
+    # to its intended size. ONLYOFFICE may print narrower columns than Excel.
+    cell_width, cell_height = left + right, top + bottom
+    width, height = right - left, bottom - top
+    scale = min(0.80 * cell_width / width, 0.84 * cell_height / height, 1)
+    if scale == 1:
+        return False
+    new_width, new_height = round(width * scale), round(height * scale)
+    left = round((0.94 * cell_width - new_width) / 2)
+    top = round((cell_height - new_height) / 2)
+    for node, offset in zip(start_nodes[2:] + end_nodes[2:],
+                            (left, top, left + new_width, top + new_height)):
+        node.firstChild.data = str(offset)
+    return True
+
+
+def prepare_pdf_workbook(blob):
+    """Adjust only drawing geometry in the copy sent for PDF conversion."""
+    with ZipFile(BytesIO(blob)) as source:
+        entries = source.infolist()
+        # Uploaded workbooks are bounded on ingress. Also bound the amount we
+        # expand here, since the normal converter fetch needs no decompression.
+        if sum(entry.file_size for entry in entries) > 96 * 1024 * 1024:
+            return blob
+        changes = {}
+        for entry in entries:
+            if not _DRAWING_FILE.fullmatch(entry.filename) or entry.file_size > 4 * 1024 * 1024:
+                continue
+            data = source.read(entry)
+            if b'<!DOCTYPE' in data:
+                continue
+            try:
+                document = minidom.parseString(data)
+            except ExpatError:
+                continue
+            with document:
+                if document.doctype:
+                    continue
+                changed = False
+                for anchor in document.getElementsByTagNameNS(_DRAWING_NS, 'twoCellAnchor'):
+                    if _fit_photo(anchor):
+                        changed = True
+                if changed:
+                    changes[entry.filename] = document.toxml(encoding='utf-8')
+        if not changes:
+            return blob
+        output = BytesIO()
+        with ZipFile(output, 'w') as target:
+            for entry in entries:
+                content = changes.get(entry.filename)
+                target.writestr(entry, source.read(entry) if content is None else content)
+        return output.getvalue()

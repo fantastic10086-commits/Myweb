@@ -1,12 +1,15 @@
 import os
 import tempfile
 import unittest
+from io import BytesIO
+from zipfile import ZipFile
 
 from PIL import Image as PillowImage
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.units import EMU_to_pixels
 
 from document_export import _fit_image_size, _image_cell_bounds, _put_image
+from office_pdf_images import prepare_pdf_workbook
 from packing_list_export import (
     COMPACT_PRODUCT_TEXT_UNITS,
     _compact_product_text,
@@ -73,8 +76,8 @@ class DocumentExportImageTests(unittest.TestCase):
             _, _, cell_width, cell_height = _image_cell_bounds(
                 reloaded_sheet, reloaded_sheet['B16']
             )
-            rendered_width = EMU_to_pixels(anchor.ext.cx)
-            rendered_height = EMU_to_pixels(anchor.ext.cy)
+            rendered_width = EMU_to_pixels(anchor.to.colOff - anchor._from.colOff)
+            rendered_height = EMU_to_pixels(anchor.to.rowOff - anchor._from.rowOff)
             offset_x = EMU_to_pixels(anchor._from.colOff)
             offset_y = EMU_to_pixels(anchor._from.rowOff)
 
@@ -85,6 +88,29 @@ class DocumentExportImageTests(unittest.TestCase):
             self.assertGreaterEqual(offset_y, 0)
             self.assertLessEqual(offset_x + rendered_width, cell_width)
             self.assertLessEqual(offset_y + rendered_height, cell_height)
+
+    def test_pdf_conversion_fits_wide_photos_without_rewriting_cells_or_images(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            PillowImage.new('RGB', (400, 100), 'red').save(os.path.join(temp_dir, 'wide.png'))
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.column_dimensions['B'].width = 8
+            sheet.row_dimensions[16].height = 42
+            sheet['C16'] = 'Product code'
+            sheet['D16'] = '=2*3'
+            _put_image(sheet, sheet['B16'], 'wide.png', temp_dir)
+            original = BytesIO()
+            workbook.save(original)
+
+        fixed = prepare_pdf_workbook(original.getvalue())
+        with ZipFile(original) as before, ZipFile(BytesIO(fixed)) as after:
+            modified = [name for name in before.namelist() if before.read(name) != after.read(name)]
+            self.assertEqual(modified, ['xl/drawings/drawing1.xml'])
+        anchor = load_workbook(BytesIO(fixed)).active._images[0].anchor
+        self.assertEqual((anchor._from.col, anchor.to.col, anchor._from.row, anchor.to.row), (1, 1, 15, 15))
+        self.assertLessEqual(EMU_to_pixels(anchor.to.colOff), 53)
+        self.assertAlmostEqual((anchor.to.colOff - anchor._from.colOff) /
+                               (anchor.to.rowOff - anchor._from.rowOff), 4.0, places=3)
 
 
 if __name__ == '__main__':
