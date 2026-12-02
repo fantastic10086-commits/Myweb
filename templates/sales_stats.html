@@ -17,11 +17,11 @@
 <div class="card mb-3">
     <div class="card-body py-2">
         <form method="get" class="row g-2 align-items-end">
-            {% if departments %}
+            {% if is_admin and departments %}
             <div class="col-sm-6 col-xl-2">
                 <label class="form-label small mb-1" for="salesDepartment">部门</label>
                 <select class="form-select form-select-sm" name="department" id="salesDepartment">
-                    <option value="">{{ '全部' if is_admin else '本人业绩' }}</option>
+                    <option value="">全部</option>
                     {% for choice in departments %}
                     <option value="{{ choice.id }}" {% if department and department.id == choice.id %}selected{% endif %}>{{ choice.name }}</option>
                     {% endfor %}
@@ -61,7 +61,7 @@
                     <button type="submit" name="preset" value="this_year" class="btn btn-outline-secondary {% if preset=='this_year' %}active{% endif %}">本年</button>
                 </div>
             </div>
-            {% if date_from or date_to or preset or sp_filter or department %}
+            {% if date_from or date_to or preset or sp_filter or (is_admin and department) %}
             <div class="col-auto">
                 <a href="{{ url_for('sales_stats', clear_filters=1) }}" class="btn btn-sm btn-outline-danger w-100">清除</a>
             </div>
@@ -71,36 +71,16 @@
 </div>
 {% if date_from or date_to or preset or sp_filter or department %}
 <div class="alert alert-info py-1 small mb-3">
-    {% if department %}部门 <strong>{{ department.name }}</strong>{% endif %}
-    {% if sp_filter %}业务员: <strong>{{ sp_filter|join('、') }}</strong>{% endif %}
-    {% if date_from or date_to %} | 显示区间： <strong>{{ date_from or '...' }}</strong> 至 <strong>{{ date_to or '...' }}</strong>{% endif %}
+    {% if department %}<strong>{{ department.name }}</strong>{% endif %}
+    {% if sp_filter %}{% if department %} · {% endif %}业务员 <strong>{{ sp_filter|join('、') }}</strong>{% endif %}
+    {% if date_from or date_to %}{% if department or sp_filter %} · {% endif %}到账区间 <strong>{{ date_from or '...' }}</strong> 至 <strong>{{ date_to or '...' }}</strong>{% endif %}
     {% if preset %}({{ preset|replace('_',' ')|title }}){% endif %}
 </div>
 {% endif %}
 
-{% if team_view %}
-<div class="card">
-    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <h5 class="mb-0">{{ department.name }} · 成员业绩</h5>
-        <span class="small text-muted">当前同部门成员的回款总额</span>
-    </div>
-    {% if team_totals %}
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-            <thead class="table-light"><tr><th>成员</th><th class="text-end">实际回款（折合 USD）</th></tr></thead>
-            <tbody>
-            {% for member in team_totals %}
-            <tr><td class="text-break">{{ member.name }}</td><td class="text-end fw-semibold">${{ '%.2f'|format(member.amount_usd) }}</td></tr>
-            {% endfor %}
-            </tbody>
-            <tfoot class="table-light"><tr><th>合计</th><th class="text-end">${{ '%.2f'|format(team_totals|sum(attribute='amount_usd')) }}</th></tr></tfoot>
-        </table>
-    </div>
-    {% else %}<div class="card-body text-muted">暂无可汇总的成员业绩。</div>{% endif %}
-</div>
-{% else %}
 <!-- Grand Totals -->
 <div class="row g-3 mb-4">
+    {% if not team_view %}
     <div class="col-md-4">
         <div class="card border-primary">
             <div class="card-body text-center">
@@ -109,7 +89,8 @@
             </div>
         </div>
     </div>
-    <div class="col-md-4">
+    {% endif %}
+    <div class="{{ 'col-md-6' if team_view else 'col-md-4' }}">
         <div class="card border-success">
             <div class="card-body text-center">
                 <h6 class="text-muted">业务员</h6>
@@ -117,7 +98,7 @@
             </div>
         </div>
     </div>
-    <div class="col-md-4">
+    <div class="{{ 'col-md-6' if team_view else 'col-md-4' }}">
         <div class="card border-info">
             <div class="card-body text-center">
                 <h6 class="text-muted">实际回款总额（折合 USD）</h6>
@@ -140,31 +121,35 @@
                     <tr>
                         <th style="width:50px;">排名</th>
                         <th>业务员</th>
+                        {% if not team_view %}
                         <th class="text-end">客户数</th>
                         <th class="text-end">有回款的 PI</th>
-                    <th class="text-end">实际回款（到账汇率折合 USD）</th>
+                        {% endif %}
+                        <th class="text-end">实际回款（到账汇率折合 USD）</th>
                         <th class="text-end" style="width:120px;">占比</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for s in stats %}
-                    {% set rank = loop.index %}
+                    {% set rank = loop.index if s.total_amount > 0 else 0 %}
                     <tr class="{% if rank == 1 %}table-warning{% elif rank == 2 %}table-light{% elif rank == 3 %}table-secondary{% endif %}">
                         <td class="text-center">
                             {% if rank == 1 %}<span style="font-size:1.4rem;">🥇</span>
                             {% elif rank == 2 %}<span style="font-size:1.4rem;">🥈</span>
                             {% elif rank == 3 %}<span style="font-size:1.4rem;">🥉</span>
-                            {% else %}<span class="text-muted">{{ rank }}</span>{% endif %}
+                            {% else %}<span class="text-muted">{{ rank or '—' }}</span>{% endif %}
                         </td>
                         <td>
-                            {% if s.salesperson != '(未分配)' %}
+                            {% if s.salesperson != '(未分配)' and (not team_view or s.salesperson == viewer_salesperson) %}
                             <strong><a href="{{ url_for('pi_list', salesperson=s.salesperson) }}" class="text-decoration-none">{{ s.salesperson }}</a></strong>
                             {% else %}
-                            <strong class="text-muted">{{ s.salesperson }}</strong>
+                            <strong>{{ s.salesperson }}</strong>
                             {% endif %}
                         </td>
+                        {% if not team_view %}
                         <td class="text-end">{{ s.customer_count }}</td>
                         <td class="text-end">{{ s.pi_count }}</td>
+                        {% endif %}
                         <td class="text-end fw-bold">${{ '%.2f'|format(s.total_amount) }}</td>
                         <td class="text-end">
                             {% if grand_total > 0 %}
@@ -181,10 +166,12 @@
                 </tbody>
                 <tfoot class="table-dark">
                     <tr>
-                        <th colspan="3" class="text-end">合计</th>
+                        <th colspan="{{ 2 if team_view else 3 }}" class="text-end">合计</th>
+                        {% if not team_view %}
                         <th class="text-end">{{ grand_pi_count }}</th>
+                        {% endif %}
                         <th class="text-end">${{ '%.2f'|format(grand_total) }}</th>
-                        <th class="text-end">100%</th>
+                        <th class="text-end">{{ '100%' if grand_total > 0 else '0%' }}</th>
                     </tr>
                 </tfoot>
             </table>
@@ -197,7 +184,6 @@
         {% endif %}
     </div>
 </div>
-{% endif %}
 
 <!-- PI Detail List -->
 {% if receipts %}

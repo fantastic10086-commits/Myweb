@@ -1,4 +1,4 @@
-"""Dated department totals never broaden receipt or Excel access."""
+"""The current team's ranking never broadens receipt or Excel access."""
 from datetime import date, datetime
 from io import BytesIO
 import unittest
@@ -32,14 +32,17 @@ class DepartmentPerformanceTests(unittest.TestCase):
                      password_hash='fixture', must_change_password=False),
                 User(account='duplicate-login', username='Duplicate', salesperson_name='Bob',
                      password_hash='fixture', must_change_password=False),
+                User(account='zero-login', username='Zero', salesperson_name='Zero Sales',
+                     password_hash='fixture', must_change_password=False),
             ]
             db.session.add_all(extra)
             db.session.flush()
-            former, outsider, operations, duplicate = extra
+            former, outsider, operations, duplicate, zero = extra
             cls.outsider, cls.operations, cls.duplicate = outsider.id, operations.id, duplicate.id
             for user_id, department_id, name, start, end in [
                 (cls.alice, cls.department_id, 'Alice', date(2025, 2, 1), None),
                 (cls.bob, cls.department_id, 'Bob', date(2025, 2, 10), None),
+                (zero.id, cls.department_id, 'Zero Sales', date(2025, 2, 10), None),
                 (former.id, cls.department_id, 'Former', date(2025, 2, 1), date(2025, 3, 1)),
                 (outsider.id, cls.other_id, 'Outsider', date(2025, 2, 1), None),
             ]:
@@ -88,39 +91,42 @@ class DepartmentPerformanceTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         return load_workbook(BytesIO(response.data))
 
-    def test_admin_filter_and_excel_follow_receipt_date(self):
+    def test_admin_filter_and_excel_use_current_roster_and_receipt_dates(self):
         self.helper.login('admin-test')
         page = self.client.get('/sales-stats', query_string=self.filters).text
-        self.assertIn('$314.00', page)
-        self.assertIn('TEAM-FORMER-FLOW', page)
-        for number in ('TEAM-ALICE-OLD', 'TEAM-BOB-OLD', 'TEAM-BOB-DELETED',
-                       'TEAM-FORMER-AFTER', 'TEAM-OUTSIDER'):
+        for value in ('$1281.00', 'TEAM-ALICE-OLD-FLOW', 'TEAM-BOB-OLD-FLOW', 'Zero Sales', '客户数'):
+            self.assertIn(value, page)
+        for number in ('TEAM-BOB-DELETED', 'TEAM-FORMER', 'TEAM-OUTSIDER'):
             self.assertNotIn(number, page)
         book = self.excel(sp='Bob')
         rows = list(book.active.values)[1:-1]
-        self.assertEqual({row[0] for row in rows}, {'TEAM-BOB', 'TEAM-BOB-FALLBACK'})
+        self.assertEqual({row[0] for row in rows}, {'TEAM-BOB', 'TEAM-BOB-FALLBACK', 'TEAM-BOB-OLD'})
         self.assertEqual(dict(book['筛选说明'].values)['部门'], '外贸部')
 
-    def test_peer_has_totals_only_and_own_export(self):
+    def test_peer_lands_on_original_team_ranking_with_own_details_and_export(self):
         self.helper.login('alice')
-        page = self.client.get('/sales-stats', query_string=self.filters)
+        filters = {key: value for key, value in self.filters.items() if key != 'department'}
+        page = self.client.get('/sales-stats', query_string={**filters, 'sp': 'Bob'})
         self.assertTrue(page.cache_control.private)
         self.assertTrue(page.cache_control.no_store)
-        for value in ('外贸部 · 成员业绩', '$175.00', '$275.00', 'TEAM-ALICE-FLOW', '我的实际到账明细'):
+        for value in ('回款排名（全款和部分回款）', '外贸部', '$1174.00', '$107.00', '$1281.00',
+                      'TEAM-ALICE-OLD-FLOW', '我的实际到账明细', 'Zero Sales', '$0.00'):
             self.assertIn(value, page.text)
         for value in ('TEAM-BOB', 'Bob Customer', 'TEAM-FORMER', 'Former Member', 'TEAM-OUTSIDER',
-                      'salesperson=Bob', '客户数', '有回款的 PI 数量'):
+                      'salesperson=Bob', '客户数', '有回款的 PI 数量', '成员业绩', 'id="salesDepartment"'):
             self.assertNotIn(value, page.text)
+        self.assertLess(page.text.index('$1174.00'), page.text.index('$107.00'))
         rows = list(self.excel(sp='Bob').active.values)[1:-1]
-        self.assertEqual([row[0] for row in rows], ['TEAM-ALICE'])
+        self.assertEqual([row[0] for row in rows], ['TEAM-ALICE', 'TEAM-ALICE-OLD'])
         self.assertEqual(self.client.get('/admin/departments/').status_code, 403)
         self.assertEqual(self.client.get('/sales-stats', query_string={
             'department': self.other_id, 'export': 'xlsx',
         }).status_code, 403)
         fallback = self.client.get('/sales-stats', query_string={'department': self.other_id}, follow_redirects=True)
         self.assertNotIn('TEAM-OUTSIDER', fallback.text)
-        self.assertNotIn('成员业绩', fallback.text)
-        self.assertNotIn('成员业绩', self.client.get('/sales-stats', follow_redirects=True).text)
+        self.assertIn('$1174.00', fallback.text)
+        cleared = self.client.get('/sales-stats?clear_filters=1', follow_redirects=True)
+        self.assertIn('$1281.00', cleared.text)
 
     def test_department_management_checks_overlap_and_keeps_history(self):
         self.helper.login('admin-test')

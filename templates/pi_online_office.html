@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}在线 Excel · {{ pi.pi_number }}{% endblock %}
 {% block extra_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='pi_online_office.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='pi_online_office.css', v='20261202-workspace-height') }}">
 {% endblock %}
 {% block content %}
 <section class="office-workbench" id="officeWorkbench" data-open-url="{{ url_for('online_office.open_draft', pi_id=pi.id) }}">

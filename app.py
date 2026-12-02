@@ -60,7 +60,7 @@ from customer_classification import promote_customer_with_deal, reconcile_custom
 from shipping_batches import migrate_shipping_batches, ensure_batches, legacy_batch, sync_summary, batch_snapshot
 from payroll import migrate_payroll_accounts, register_payroll
 from departments import (
-    department_choices, department_receipts, department_today, department_totals,
+    department_choices, department_salespeople, department_today, department_totals,
     register_departments, seed_default_department,
 )
 from online_office import online_office_enabled, register_online_office
@@ -3946,6 +3946,8 @@ def sales_stats():
         flash('当前无法查看该部门，已清除部门筛选。', 'warning')
         return redirect(url_for('sales_stats', department='', sp=sp_filter or [''],
                                 date_from=date_from, date_to=date_to, preset=preset))
+    if department is None and not admin:
+        department = next((item for item in departments if item.share_performance), None)
     team_view = bool(department and department.share_performance and not admin)
     if team_view:
         sp_filter = []
@@ -3973,18 +3975,18 @@ def sales_stats():
             continue
         receipts = receipts.filter(receipt_date >= boundary if lower
                                    else receipt_date <= boundary)
-    team_totals = (
-        department_totals(receipts, department.id, receipt_date, viewer.id, today)
-        if team_view and not exporting else []
-    )
+    department_names = []
     if department is not None:
-        receipts = department_receipts(receipts, department.id, receipt_date)
+        department_names = [name for name in department_salespeople(department.id, today)
+                            if not sp_filter or name in sp_filter]
+        receipts = receipts.filter(PI.salesperson.in_(department_names))
+    team_stats = department_totals(receipts, department_names) if team_view and not exporting else None
     if not admin:
-        # The team summary never expands the detail or Excel permission scope.
         receipts = receipts.filter(PI.salesperson == viewer.salesperson_name
                                    if viewer.salesperson_name else False)
     rows = receipts.order_by(receipt_date.desc(), Payment.id.desc()).all()
-    groups = {}
+    groups = {name: dict(total=0.0, pis=set(), customers=set())
+              for name in department_names if admin}
     details = []
     for payment, pi, received_on in rows:
         if isinstance(received_on, str):
@@ -3999,7 +4001,7 @@ def sales_stats():
                                        amount_usd=amount))
     results = sorted((SimpleNamespace(salesperson=name, total_amount=g['total'],
                        pi_count=len(g['pis']), customer_count=len(g['customers']))
-                      for name, g in groups.items()), key=lambda r: r.total_amount, reverse=True)
+                      for name, g in groups.items()), key=lambda r: (-r.total_amount, r.salesperson))
     if exporting:
         from receipt_export import export_receipts
         actual_ids = {r[0] for r in db.session.query(FinanceReview.record_id).filter(
@@ -4012,6 +4014,8 @@ def sales_stats():
             mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         response.headers['Cache-Control'] = 'private, no-store'
         return response
+    if team_stats is not None:
+        results = team_stats
     response = make_response(render_template('sales_stats.html', stats=results,
                            grand_total=sum(r.total_amount for r in results),
                            grand_pi_count=len({pi.id for _, pi, _ in rows}),
@@ -4019,7 +4023,7 @@ def sales_stats():
                            sp_filter=sp_filter, receipts=details,
                            has_rmb=any(pi.currency != 'USD' for _, pi, _ in rows),
                            departments=departments, department=department, team_view=team_view,
-                           team_totals=team_totals))
+                           viewer_salesperson=viewer.salesperson_name))
     response.headers['Cache-Control'] = 'private, no-store'
     return response
 

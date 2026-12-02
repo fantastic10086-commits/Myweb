@@ -1,10 +1,9 @@
 """Dated team membership and access to aggregate department performance."""
-from collections import defaultdict
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 from flask import Blueprint, flash, redirect, render_template, request, url_for
-from sqlalchemy import and_, exists, insert, or_, select
+from sqlalchemy import and_, insert, or_
 from sqlalchemy.orm import joinedload
 
 from fx_rates import payment_to_usd
@@ -35,45 +34,28 @@ def department_choices(admin, user_id, today):
     return query.all()
 
 
-def _receipt_membership(department_id, receipt_date):
-    return and_(DepartmentMember.department_id == department_id,
-                DepartmentMember.salesperson_name != '',
-                DepartmentMember.salesperson_name == PI.salesperson,
-                _active_on(receipt_date))
-
-
-def department_receipts(query, department_id, receipt_date):
-    matches = select(DepartmentMember.id).where(
-        _receipt_membership(department_id, receipt_date))
-    return query.filter(exists(matches))
-
-
-def department_totals(query, department_id, receipt_date, viewer_id, today):
-    """Return only member display names and USD totals for a current teammate."""
-    active_members = (db.session.query(DepartmentMember.user_id, User.username)
-                      .join(User, User.id == DepartmentMember.user_id)
-                      .filter(DepartmentMember.department_id == department_id,
-                              User.active.is_(True), _active_on(today)))
-    allowed_user_ids = active_members.with_entities(DepartmentMember.user_id).statement.correlate(None)
-    viewer_is_member = exists(active_members.with_entities(DepartmentMember.id)
-                              .filter(DepartmentMember.user_id == viewer_id).statement.correlate(None))
-    names = dict(active_members.filter(DepartmentMember.salesperson_name != '', viewer_is_member).all())
-    rows = (query.enable_eagerloads(False)
-            .join(DepartmentMember, _receipt_membership(department_id, receipt_date))
+def department_salespeople(department_id, today):
+    """Use the current roster, independently of the selected receipt dates."""
+    rows = (db.session.query(DepartmentMember.salesperson_name)
             .join(User, User.id == DepartmentMember.user_id)
-            .filter(DepartmentMember.user_id.in_(allowed_user_ids), viewer_is_member)
-            .with_entities(DepartmentMember.user_id, User.username,
-                           Payment.amount, Payment.performance_usd_rate, PI.currency,
+            .filter(DepartmentMember.department_id == department_id,
+                    DepartmentMember.salesperson_name != '', User.active.is_(True), _active_on(today))
+            .distinct().order_by(DepartmentMember.salesperson_name).all())
+    return [name for name, in rows]
+
+
+def department_totals(query, salespeople):
+    """Project only the columns needed to total the current team's receipts."""
+    rows = (query.enable_eagerloads(False)
+            .with_entities(PI.salesperson, Payment.amount, Payment.performance_usd_rate, PI.currency,
                            PI.eur_usd_rate, PI.currency_usd_rate, PI.exchange_rate)
             .yield_per(200))
-    totals = defaultdict(float)
+    totals = dict.fromkeys(salespeople, 0.0)
     for row in rows:
-        totals[row.user_id] += payment_to_usd(row, row)
-        names[row.user_id] = row.username
+        totals[row.salesperson] += payment_to_usd(row, row)
     return sorted(
-        (SimpleNamespace(name=name, amount_usd=totals[user_id])
-         for user_id, name in names.items()),
-        key=lambda row: (-row.amount_usd, row.name),
+        (SimpleNamespace(salesperson=name, total_amount=amount) for name, amount in totals.items()),
+        key=lambda row: (-row.total_amount, row.salesperson),
     )
 
 
