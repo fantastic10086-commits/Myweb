@@ -3555,7 +3555,7 @@ class SecuritySmokeTests(unittest.TestCase):
             pi_id, original, version = pi.id, pi.bank_info, pi.version
         url = '/pi/%s/export' % pi_id
         html = self.client.get(url).get_data(as_text=True)
-        self.assertIn('原账户与抬头匹配时可直接导出', html)
+        self.assertIn('使用原 PI 收款信息：Approved', html)
         for newline in ['\r\n', '\r', '\n']:
             submitted = original.replace('\n', newline)
             response = self.client.post(url, data={
