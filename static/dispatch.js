@@ -35,7 +35,19 @@ function updateDispatchButtons() {
     document.getElementById('shippingAddBatchBtn').disabled = !ready || dispatchBusy || !!dispatchPending || dispatchShipping.shipping_paused;
     document.getElementById('shippingFinalBatch').disabled = dispatchBusy || !!dispatchPending;
 
-    document.getElementById('shippingSaveBtn').disabled = !ready || dispatchBusy || !dispatchShipping.can_ship || !dispatchShipping.expense_count;
+    document.getElementById('shippingSaveBtn').disabled = !ready || dispatchBusy || !dispatchShipping.can_ship ||
+        !dispatchShipping.forwarder_ready || !dispatchShipping.expense_count;
+    var shippingNotice = document.getElementById('shippingPrerequisiteNotice');
+    var missingSteps = [];
+    var shippingReason = '';
+    if (dispatchShipping && unsent) {
+        if (!dispatchShipping.forwarder_ready) missingSteps.push('请先保存第 1 步的货代和报关情况。');
+        if (!dispatchShipping.expense_count) missingSteps.push('请在第 2 步登记费用或确认无费用。');
+        shippingReason = !dispatchShipping.shipping_paused && missingSteps.length
+            ? missingSteps.join(' ') : dispatchShipping.unavailable_reason;
+    }
+    shippingNotice.textContent = shippingReason;
+    shippingNotice.classList.toggle('d-none', !shippingReason);
     var noExpensesBtn = document.getElementById('dispatchNoExpensesBtn');
     noExpensesBtn.disabled = !ready || dispatchBusy || !!dispatchPending || !!dispatchShipping.expense_count;
     noExpensesBtn.textContent = dispatchShipping && dispatchShipping.no_expenses_confirmed ? '已确认无费用' : '确认无费用';
@@ -44,15 +56,7 @@ function updateDispatchButtons() {
 ['Forwarder', 'Expenses', 'Shipping'].forEach(function(name) {
     var tab = document.getElementById('dispatch' + name + 'Tab');
     tab.addEventListener('show.bs.tab', function(event) {
-        if (dispatchBusy || dispatchPending) { event.preventDefault(); return; }
-        if (name !== 'Shipping') return;
-        if (dispatchShipping && (dispatchShipping.shipped_batch_count || dispatchShipping.shipping_completed || dispatchShipping.shipping_paused)) return;
-        if (!dispatchShipping || !dispatchShipping.forwarder_ready || !dispatchShipping.expense_count) {
-            event.preventDefault();
-            document.getElementById('dispatchSaveMessage').textContent = !dispatchShipping || !dispatchShipping.forwarder_ready
-                ? '请逐步完成第 1、2、3 步；当前请先完成第 1 步。'
-                : '请逐步完成第 1、2、3 步；第 2 步请登记费用或确认无费用。';
-        }
+        if (dispatchBusy || dispatchPending) event.preventDefault();
     });
     tab.addEventListener('shown.bs.tab', function() {
         updateDispatchButtons();
@@ -274,7 +278,7 @@ function selectShippingBatch(batch, adding) {
     document.getElementById('shippingEditBtn').classList.toggle('d-none', !(batch && batch.status === 'shipped') || dispatchShipping.shipping_paused);
     document.getElementById('shippingRecordMeta').textContent = batch && batch.status === 'cancelled' ? '本批已撤销，原记录和图片保留。'
         : (batch && batch.recorded_at ? '登记人：' + batch.recorded_by + ' · 登记时间：' + batch.recorded_at + '（北京时间）'
-        : (dispatchShipping.unavailable_reason || '保存信息可暂存本批；登记后保留独立的发货记录。'));
+        : '保存信息可暂存本批；登记后保留独立的发货记录。');
     updateDispatchButtons();
 }
 function addShippingBatch() {
@@ -294,11 +298,15 @@ function openShippingRecord(piId, piNumber) {
     setShippingImage(null);
     currentShippingPiId = piId;
     document.getElementById('shippingPINumber').textContent = piNumber;
+    document.getElementById('shippingBatchSummary').textContent = '发货批次';
+    document.getElementById('shippingModalTitle').textContent = '发货登记';
     document.getElementById('shippingDate').value = '';
     document.getElementById('shippingTrackingNo').value = '';
     document.getElementById('shippingRecordNote').value = '';
     document.getElementById('shippingFields').disabled = true;
     document.getElementById('shippingSaveBtn').disabled = true;
+    document.getElementById('shippingEditBtn').classList.add('d-none');
+    document.getElementById('shippingFinalRow').classList.add('d-none');
     var revertButton = document.getElementById('shippingRevertBtn');
     if (revertButton) revertButton.classList.add('d-none');
     document.getElementById('shippingRecordMeta').textContent = '正在读取记录……';
@@ -607,11 +615,11 @@ function dispatchQueryKey(search) {
 }
 if (dispatchPage) {
     var initialTab = new URLSearchParams(location.search).get('tab');
-    openCustomsRecord(Number(dispatchModal.dataset.piId), dispatchModal.dataset.piNumber).then(function() {
-        if (dispatchShipping && !document.getElementById('customsFields').disabled) {
-            var names = {forwarder:'Forwarder', expenses:'Expenses', shipping:'Shipping'};
-            showDispatchTab(names[initialTab] || 'Forwarder');
-        } else {
+    var dispatchReads = openCustomsRecord(Number(dispatchModal.dataset.piId), dispatchModal.dataset.piNumber);
+    if (initialTab === 'shipping') showDispatchTab('Shipping');
+    if (initialTab === 'expenses') showDispatchTab('Expenses');
+    dispatchReads.then(function() {
+        if (!dispatchShipping || document.getElementById('customsFields').disabled) {
             document.getElementById('dispatchPageStatus').textContent = '读取失败';
             document.getElementById('dispatchSaveMessage').textContent = '记录未能完整读取，请刷新页面后重试。';
         }

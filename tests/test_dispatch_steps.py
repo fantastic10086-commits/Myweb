@@ -106,6 +106,26 @@ class DispatchStepTests(unittest.TestCase):
             self.assertFalse(db.session.get(PI, self.pi_id).shipping_completed)
             self.assertEqual(Expense.query.filter_by(pi_id=self.pi_id).count(), 0)
 
+    def test_shipping_requires_previously_saved_forwarder_and_customs_choice(self):
+        with application.app.app_context():
+            db.session.add(Expense(pi_id=self.pi_id, category='报关费', amount=0, currency='RMB'))
+            db.session.commit()
+        self.assertEqual(self.state()['expense_count'], 1)
+
+        for incomplete_fields in ({'freight_forwarder': ''}, {'customs_required': None}):
+            saved = self.post(self.payload(**incomplete_fields))
+            self.assertEqual(saved.status_code, 200, saved.get_json())
+            self.assertFalse(saved.get_json()['forwarder_ready'])
+            completion = self.post(self.payload(action='complete', step='shipping'))
+            self.assertEqual(completion.status_code, 400)
+            self.assertEqual(completion.get_json()['error'], '请先保存货代和报关情况。')
+            self.assertEqual(self.state()['batches'], [])
+
+        self.assertEqual(self.post(self.payload()).status_code, 200)
+        completion = self.post(self.payload(action='complete', step='shipping'))
+        self.assertEqual(completion.status_code, 200, completion.get_json())
+        self.assertTrue(completion.get_json()['shipping_completed'])
+
     def test_no_expense_confirmation_is_saved_audited_and_idempotent(self):
         saved = self.payload(action='confirm_no_expenses', step='expenses')
         result = self.post(saved)

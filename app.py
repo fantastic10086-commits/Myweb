@@ -10655,6 +10655,8 @@ def api_pi_dispatch(pi_id):
                 raise ValueError('必须实际回款付清尾款后才能发货。')
             if not pi.procurement_is_complete or _procurement_gaps(pi):
                 raise ValueError('采购尚未完成，暂时不能登记发货。')
+            if not pi.freight_forwarder or pi.customs_required is None:
+                raise ValueError('请先保存货代和报关情况。')
             if not expense_count:
                 raise ValueError('请先在费用情况页保存至少一条费用记录，金额可以为 0。')
         forwarder = _managed_field_value('freight_forwarder', data.get('freight_forwarder'), pi.freight_forwarder)
