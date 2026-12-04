@@ -1,48 +1,88 @@
 /* Move real rows, keeping their inputs and selected files intact. */
 window.PIRowDrag = function (body, changed) {
-    var row = null, placeholder = null, pointer = null, frame = null, y = 0;
-    function finish() {
-        if (!row) return;
-        if (placeholder && placeholder.parentNode) placeholder.before(row);
-        row.style.display = ''; row.classList.remove('pi-dragging');
-        if (placeholder) placeholder.remove();
-        row = null; placeholder = null; pointer = null;
-        cancelAnimationFrame(frame); changed();
+    var drag = null;
+
+    function finish(commit) {
+        if (!drag) return;
+        var current = drag;
+        drag = null;
+        if (!current.placeholder) return;
+        if (body.hasPointerCapture(current.pointer)) body.releasePointerCapture(current.pointer);
+        cancelAnimationFrame(current.frame);
+        if (commit) current.placeholder.before(current.row);
+        current.row.style.removeProperty('display');
+        current.placeholder.remove();
+        if (commit) {
+            current.handle.focus({preventScroll: true});
+            changed();
+        }
     }
-    function place(clientY) {
-        var rows = Array.from(body.querySelectorAll('tr')).filter(function (r) { return r !== row && r !== placeholder; });
-        var next = rows.find(function (r) { var b = r.getBoundingClientRect(); return clientY < b.top + b.height / 2; });
-        if (next) body.insertBefore(placeholder, next); else body.appendChild(placeholder);
+
+    function place() {
+        var next = Array.from(body.rows).find(function (candidate) {
+            if (candidate === drag.row || candidate === drag.placeholder) return false;
+            var bounds = candidate.getBoundingClientRect();
+            return drag.y < bounds.top + bounds.height / 2;
+        }) || null;
+        if (next !== drag.placeholder.nextElementSibling) body.insertBefore(drag.placeholder, next);
     }
+
     function scroll() {
-        if (!row) return;
-        if (y < 90) window.scrollBy(0, -12);
-        else if (y > window.innerHeight - 90) window.scrollBy(0, 12);
-        place(y); frame = requestAnimationFrame(scroll);
+        var previousY = window.scrollY;
+        if (drag.y < 90) window.scrollBy({top: -12, behavior: 'instant'});
+        else if (drag.y > window.innerHeight - 90) window.scrollBy({top: 12, behavior: 'instant'});
+        if (window.scrollY !== previousY) place();
+        drag.frame = requestAnimationFrame(scroll);
     }
+
     body.addEventListener('pointerdown', function (event) {
         var handle = event.target.closest('.sel-drag');
-        if (!handle || event.button !== 0) return;
-        event.preventDefault(); pointer = event.pointerId; y = event.clientY;
-        row = handle.closest('tr'); placeholder = document.createElement('tr');
-        var cell = document.createElement('td'); cell.colSpan = 7;
-        cell.style.height = row.getBoundingClientRect().height + 'px';
-        cell.style.border = '2px dashed #0d6efd'; cell.style.background = '#eaf3ff';
-        placeholder.appendChild(cell); row.before(placeholder); row.style.display = 'none';
-        frame = requestAnimationFrame(scroll);
+        if (drag || !handle || handle.disabled || event.button !== 0 || !event.isPrimary) return;
+        drag = {row: handle.closest('tr'), handle: handle, pointer: event.pointerId, startY: event.clientY};
     });
     document.addEventListener('pointermove', function (event) {
-        if (!row || event.pointerId !== pointer) return;
-        event.preventDefault(); y = event.clientY; place(y);
+        if (!drag || event.pointerId !== drag.pointer) return;
+        drag.y = event.clientY;
+        if (!drag.placeholder) {
+            if (Math.abs(drag.y - drag.startY) < 5) return;
+            body.setPointerCapture(event.pointerId);
+            drag.placeholder = document.createElement('tr');
+            drag.placeholder.className = 'pi-reorder-placeholder';
+            drag.placeholder.setAttribute('aria-hidden', 'true');
+            var placeholderCell = drag.placeholder.insertCell();
+            placeholderCell.colSpan = drag.row.cells.length;
+            placeholderCell.style.height = drag.row.getBoundingClientRect().height + 'px';
+            drag.row.before(drag.placeholder);
+            drag.row.style.display = 'none';
+            drag.frame = requestAnimationFrame(scroll);
+        }
+        event.preventDefault();
+        place();
     }, {passive: false});
-    document.addEventListener('pointerup', finish);
-    document.addEventListener('pointercancel', finish);
-    window.addEventListener('blur', finish);
+    document.addEventListener('pointerup', function (event) {
+        if (drag && event.pointerId === drag.pointer) finish(true);
+    });
+    document.addEventListener('pointercancel', function (event) {
+        if (drag && event.pointerId === drag.pointer) finish(false);
+    });
+    window.addEventListener('blur', function () { finish(false); });
+    document.addEventListener('keydown', function (event) {
+        if (!drag || event.key !== 'Escape') return;
+        event.preventDefault();
+        var handle = drag.handle;
+        finish(false);
+        handle.focus({preventScroll: true});
+    });
     body.addEventListener('keydown', function (event) {
-        if (!event.target.closest('.sel-drag') || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-        event.preventDefault(); var current = event.target.closest('tr');
-        if (event.key === 'ArrowUp' && current.previousElementSibling) current.previousElementSibling.before(current);
-        if (event.key === 'ArrowDown' && current.nextElementSibling) current.nextElementSibling.after(current);
+        var handle = event.target.closest('.sel-drag');
+        if (drag || !handle || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+        event.preventDefault();
+        var current = handle.closest('tr');
+        var movingUp = event.key === 'ArrowUp';
+        var neighbor = movingUp ? current.previousElementSibling : current.nextElementSibling;
+        if (!neighbor) return;
+        if (movingUp) neighbor.before(current); else neighbor.after(current);
+        handle.focus();
         changed();
     });
 };

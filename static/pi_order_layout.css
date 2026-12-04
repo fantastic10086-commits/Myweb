@@ -16,5 +16,7 @@
 #piContactSummary { font-size:.75rem; line-height:1.35; overflow-wrap:anywhere; }
 .pi-bank-details { grid-column:1/-1; font-size:.8rem; color:#6c757d; }
 .pi-bank-details > .mb-3 { margin-top:.5rem; }
+#selected_products_table .sel-drag { cursor:grab; touch-action:none; user-select:none; min-width:1.75rem; min-height:1.75rem; }
+#selected_products_table .pi-reorder-placeholder > td { border:2px dashed var(--bs-primary); background:#eaf3ff; }
 @media(max-width:991.98px) { .pi-order-grid.order-required-grid, .pi-order-grid.pi-edit-info { grid-template-columns:repeat(2,minmax(0,1fr)); } .pi-order-grid > .mb-3 { grid-column:span 1; } }
 @media(max-width:575.98px) { .pi-order-grid.order-required-grid, .pi-order-grid.pi-edit-info { grid-template-columns:1fr; } }
