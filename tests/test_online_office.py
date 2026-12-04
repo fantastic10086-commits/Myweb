@@ -101,6 +101,7 @@ class OnlineOfficeTests(TestCase):
 
     def test_export_entries_use_online_office_when_enabled(self):
         listing = self.client.get('/pi/list').text
+        self.assertIn('id="navbarNav"', listing)
         shortcut = f'href="{self.home}" target="_blank" rel="noopener"'
         self.assertLess(listing.index(shortcut), listing.index('装箱单情况'))
         self.assertEqual(listing.count(f'href="{self.home}"'), 1)
@@ -112,6 +113,7 @@ class OnlineOfficeTests(TestCase):
         self.assertEqual(export.location, f'{self.home}?template_id={self.template}')
         page = self.client.get(self.home)
         self.assertEqual(page.status_code, 200)
+        self.assertNotIn('id="navbarNav"', page.text)
         self.assertIn('返回 PI 列表', page.text)
         for control in ('PDF 预览', '下载 Excel', '下载 PDF', '恢复原始数据', '收货地址', '目的口岸'):
             self.assertIn(control, page.text)

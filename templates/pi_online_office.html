@@ -1,18 +1,31 @@
 {% extends 'base.html' %}
 {% block title %}在线 Excel · {{ pi.pi_number }}{% endblock %}
+{% block main_navigation %}{% endblock %}
 {% block extra_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='pi_online_office.css', v='20261202-workspace-height') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='pi_online_office.css', v='20261204-toolbar') }}">
 {% endblock %}
 {% block content %}
 <section class="office-workbench" id="officeWorkbench" data-open-url="{{ url_for('online_office.open_draft', pi_id=pi.id) }}" data-source-version="{{ source_version }}">
-    <header class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-        <div>
-            <h1 class="h4 mb-1">在线 Excel 导出</h1>
-            <div class="small text-muted">{{ pi.pi_number }}{% if pi.customer %} · {{ pi.customer.name }}{% endif %}</div>
+    <header class="office-toolbar">
+        <div class="office-order">
+            <a class="btn btn-outline-secondary btn-sm text-nowrap" href="{{ url_for('pi_list') }}">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i> 返回 PI 列表
+            </a>
+            <div class="office-identity">
+                <h1 class="text-truncate" title="{{ pi.pi_number }}"><span class="visually-hidden">在线 Excel 导出 · </span>{{ pi.pi_number }}</h1>
+                {% if pi.customer %}<span class="small text-muted text-truncate" title="{{ pi.customer.name }}">{{ pi.customer.name }}</span>{% endif %}
+            </div>
         </div>
-        <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('pi_list') }}">
-            <i class="bi bi-arrow-left" aria-hidden="true"></i> 返回 PI 列表
-        </a>
+        <div class="btn-group btn-group-sm" role="group" aria-label="导出视图">
+            <button type="button" class="btn btn-primary" id="officeExcelView" aria-pressed="true" disabled>Excel 编辑</button>
+            <button type="button" class="btn btn-outline-primary" id="officePdfView" aria-pressed="false" disabled>PDF 预览</button>
+        </div>
+        <div id="officeStatus" class="office-status small text-muted" role="status" aria-live="polite">{% if selected %}正在打开 {{ selected.name }}…{% else %}当前没有可用的导出模板。{% endif %}</div>
+        <div class="office-actions d-flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-sm btn-outline-primary" id="officeSave" disabled>保存副本</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="officeDownloadExcel" disabled>下载 Excel</button>
+            <button type="button" class="btn btn-sm btn-primary" id="officeDownloadPdf" disabled>下载 PDF</button>
+        </div>
     </header>
     <div class="office-grid">
         <aside class="card office-library">
@@ -86,18 +99,6 @@
             </form>
         </aside>
         <div class="card office-document">
-            <div class="office-toolbar card-header px-3 py-2 d-flex justify-content-between flex-wrap gap-2">
-                <div class="btn-group btn-group-sm" role="group" aria-label="导出视图">
-                    <button type="button" class="btn btn-primary" id="officeExcelView" aria-pressed="true" disabled>Excel 编辑</button>
-                    <button type="button" class="btn btn-outline-primary" id="officePdfView" aria-pressed="false" disabled>PDF 预览</button>
-                </div>
-                <div class="d-flex gap-2 flex-wrap">
-                    <button type="button" class="btn btn-sm btn-outline-primary" id="officeSave" disabled>保存副本</button>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" id="officeDownloadExcel" disabled>下载 Excel</button>
-                    <button type="button" class="btn btn-sm btn-primary" id="officeDownloadPdf" disabled>下载 PDF</button>
-                </div>
-            </div>
-            <div id="officeStatus" class="small px-3 py-2 border-bottom text-muted" role="status" aria-live="polite">{% if selected %}正在打开 {{ selected.name }}…{% else %}当前没有可用的导出模板。{% endif %}</div>
             <div class="office-view" id="officeEditorPanel">
                 <div class="office-empty" id="officePlaceholder">
                     <i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>
@@ -110,5 +111,5 @@
     </div>
 </section>
 <script src="{{ office_url }}/web-apps/apps/api/documents/api.js" defer></script>
-<script src="{{ url_for('static', filename='pi_online_office.js', v='20261202-export-direct') }}" defer></script>
+<script src="{{ url_for('static', filename='pi_online_office.js', v='20261204-toolbar') }}" defer></script>
 {% endblock %}

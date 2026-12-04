@@ -23,8 +23,10 @@
     let busy = false, ready = false, syncing = false, dirty = false;
     let originalAdjustments;
 
-    function setStatus(message, error = false) {
+    function setStatus(message, {error = false, compact = false} = {}) {
         status.textContent = message;
+        status.classList.toggle('visually-hidden', !message);
+        status.classList.toggle('is-compact', compact);
         status.classList.toggle('text-danger', error);
         status.classList.toggle('text-muted', !error);
         if (defaultButton) defaultButton.hidden = !error || !window.DocsAPI;
@@ -99,7 +101,7 @@
             if (syncing || changeEvent !== changeAtSave) continue;
 
             dirty = false;
-            setStatus('副本已保存');
+            setStatus('副本已保存', {compact: true});
             return state.revision;
         }
         throw new Error('暂未确认最新修改已保存。请按回车完成单元格编辑后重试。');
@@ -112,7 +114,7 @@
         try {
             await action();
         } catch (error) {
-            setStatus(error.message, true);
+            setStatus(error.message, {error: true});
         } finally {
             busy = false;
             setControls();
@@ -172,7 +174,7 @@
                     onDocumentReady: () => {
                         if (session !== next) return;
                         ready = true;
-                        setStatus(session.filename);
+                        setStatus('');
                         setControls();
                     },
                     onDocumentStateChange: event => {
@@ -210,7 +212,7 @@
                         if (session !== next) return;
                         ready = false;
                         setControls();
-                        setStatus('在线编辑器无法打开文件，可重新选择模板或刷新页面后重试。', true);
+                        setStatus('在线编辑器无法打开文件，可重新选择模板或刷新页面后重试。', {error: true});
                     },
                 },
             };
@@ -244,7 +246,7 @@
             pdf = { revision, url: URL.createObjectURL(blob) };
             pdfPanel.src = pdf.url;
         }
-        setStatus('PDF 已生成');
+        setStatus('PDF 已生成', {compact: true});
         return pdf;
     }
 
@@ -256,8 +258,10 @@
     element('officeSave').addEventListener('click', () => run(saveCopy));
     element('officeDownloadExcel').addEventListener('click', () => run(async () => {
         const revision = await saveCopy();
+        setStatus('正在准备 Excel…');
         const blob = await (await findOutput('xlsx', revision)).blob();
         download(URL.createObjectURL(blob), session.filename, true);
+        setStatus('Excel 已生成', {compact: true});
     }));
     element('officeDownloadPdf').addEventListener('click', () => run(async () => {
         const preview = await makePdf();
