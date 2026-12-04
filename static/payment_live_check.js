@@ -18,17 +18,20 @@ document.addEventListener('DOMContentLoaded', function () {
         amount.classList.toggle('is-invalid', over);
         amount.setAttribute('aria-invalid', String(over));
         amountHelp.className = 'small mt-1 ' + (over ? 'text-danger' : 'text-muted');
-        amountHelp.textContent = remaining === null ? '正在读取剩余应收金额……' :
+        amountHelp.textContent = remaining === null ? (failed ? '登记时将核对应收余额。' : '正在读取剩余应收金额……') :
             (over ? '实收金额超过剩余应收，最多可登记 ' : '剩余应收：') + remaining.toFixed(2) + ' ' + document.getElementById('payCurrency').textContent;
-        reference.classList.toggle('is-invalid', duplicate || failed);
-        reference.setAttribute('aria-invalid', String(duplicate || failed));
-        referenceHelp.className = 'small mt-1 ' + (duplicate || failed ? 'text-danger' : 'text-muted');
-        referenceHelp.textContent = pending ? '正在核对流水号……' : failed ? '核对失败，请点击重试。' : duplicate ? '该回款流水号已登记，请核对并更换，不能重复入账。' : '';
-        submit.disabled = pending || failed || duplicate || remaining === null || over || !reference.value.trim() || checked !== reference.value || !amount.value || value <= 0 || !Number.isFinite(value);
-        return !submit.disabled;
+        reference.classList.toggle('is-invalid', duplicate);
+        reference.setAttribute('aria-invalid', String(duplicate));
+        referenceHelp.className = 'small mt-1 ' + (duplicate ? 'text-danger' : 'text-muted');
+        referenceHelp.textContent = pending ? '正在核对流水号……' : failed ? '流水号预检暂不可用，登记时仍会核对。' : duplicate ? '该回款流水号已登记，请核对并更换，不能重复入账。' : '';
+        // Precheck provides feedback. The registration request validates again.
+        const canSubmit = Boolean(piId && !duplicate && !over && reference.value.trim() && Number.isFinite(value) && value > 0);
+        submit.disabled = window.paymentSubmitting || !canSubmit;
+        return canSubmit;
     }
     async function check() {
         clearTimeout(timer);
+        timer = null;
         const ticket = ++revision, target = piId, value = reference.value;
         if (!target) return;
         pending = true; failed = false; checked = null; render();
@@ -48,8 +51,9 @@ document.addEventListener('DOMContentLoaded', function () {
         ++revision; checked = null; duplicate = false; pending = true; failed = false;
         clearTimeout(timer); render(); timer = setTimeout(check, 350);
     });
-    reference.addEventListener('blur', check);
-    referenceHelp.addEventListener('click', function () { if (failed) check(); });
+    reference.addEventListener('blur', function () {
+        if (timer || (!pending && checked !== reference.value)) check();
+    });
     amount.addEventListener('input', render);
     amount.addEventListener('change', render);
     window.paymentLiveCheck = {
