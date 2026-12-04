@@ -10,7 +10,6 @@ var piProductSubtotal = {{ pi.product_subtotal }};
 var piCurrency = {{ pi.currency|tojson }};
 var savedExchangeRate = {{ pi_exchange_rate }};
 var previewPiNumber = {{ pi.pi_number|tojson }};
-var previewCustomer = {{ (pi.customer.name if pi.customer else '—')|tojson }};
 var previewSalesperson = {{ pi.salesperson|tojson }};
 var activeProcurementFilter = 'all';
 
@@ -132,7 +131,6 @@ function profitValues() {
     return {
         orderTotal: orderTotal,
         purchaseTotal: purchaseTotal,
-        freight: freight,
         profit: Math.round((orderTotal - purchaseTotal - freight) * 100) / 100
     };
 }
@@ -645,10 +643,9 @@ function openProcurementPreview() {
     var groups = purchaseGroups(payload);
     var body = document.getElementById('procurementPreviewBody');
     var html = '<div class="row g-2 mb-3 small">' +
-        '<div class="col-md-3"><span class="text-muted">PI 编号</span><br><strong>' + escHtml(previewPiNumber) + '</strong></div>' +
-        '<div class="col-md-3"><span class="text-muted">客户</span><br><strong>' + escHtml(previewCustomer) + '</strong></div>' +
-        '<div class="col-md-3"><span class="text-muted">业务员</span><br><strong>' + escHtml(previewSalesperson) + '</strong></div>' +
-        '<div class="col-md-3"><span class="text-muted">采购日期</span><br><strong>' + escHtml(document.getElementById('procDate').value || '—') + '</strong></div>' +
+        '<div class="col-md-4"><span class="text-muted">PI 编号</span><br><strong>' + escHtml(previewPiNumber) + '</strong></div>' +
+        '<div class="col-md-4"><span class="text-muted">业务员</span><br><strong>' + escHtml(previewSalesperson) + '</strong></div>' +
+        '<div class="col-md-4"><span class="text-muted">采购日期</span><br><strong>' + escHtml(document.getElementById('procDate').value || '—') + '</strong></div>' +
         '</div>';
     html += '<div class="alert alert-primary py-2"><i class="bi bi-layers me-1"></i>已按供应商拆分为 <strong>' + groups.length + '</strong> 份采购单。每份文件仅包含对应供应商的采购内容。</div>';
     groups.forEach(function(group, groupIndex) {
@@ -690,19 +687,6 @@ function openProcurementPreview() {
             '<th class="text-end text-danger">¥' + group.total.toFixed(2) + '</th><th></th></tr></tfoot>' +
             '</table></div></div>';
     });
-    var values = profitValues();
-    html += '<div class="border-top pt-3 mt-2"><div class="small fw-semibold text-muted mb-2"><i class="bi bi-shield-lock me-1"></i>内部汇总（不会导出给供应商）</div><div class="row g-3">' +
-        '<div class="col-md-3"><div class="border rounded p-3 h-100"><div class="text-muted small">订单产品总金额</div>' +
-        (piCurrency !== 'RMB' ? '<strong class="fs-5">' + escHtml(piCurrency) + ' ' + Number(piProductSubtotal).toFixed(2) + '</strong><div class="text-muted small">折合人民币：¥' + values.orderTotal.toFixed(2) + '</div>' : '<strong class="fs-5">¥' + values.orderTotal.toFixed(2) + '</strong>') + '</div></div>' +
-        '<div class="col-md-3"><div class="border rounded p-3 h-100"><div class="text-muted small">采购产品总金额</div><strong class="fs-5">¥' + values.purchaseTotal.toFixed(2) + '</strong></div></div>' +
-        '<div class="col-md-3"><div class="border rounded p-3 h-100"><div class="text-muted small">供应商采购运费</div><strong class="fs-5">¥' + values.freight.toFixed(2) + '</strong></div></div>' +
-        '<div class="col-md-3"><div class="border rounded p-3 h-100"><div class="text-muted small">差额（利润）</div><strong class="fs-5 ' + (values.profit >= 0 ? 'text-success' : 'text-danger') + '">¥' + values.profit.toFixed(2) + '</strong></div></div>' +
-        '</div></div>';
-    if (piCurrency !== 'RMB') {
-        html += '<div class="alert alert-light border mt-3 mb-0 small">本单业务汇率：1 {{ pi.currency }} = ¥' + currentExchangeRate().toFixed(4) + '。订单产品金额已按该汇率折算成人民币。</div>';
-    } else {
-        html += '<div class="alert alert-light border mt-3 mb-0 small">原始订单币种为人民币，订单产品金额保持原值，不进行汇率换算。</div>';
-    }
     body.innerHTML = html;
     var exportAllButton = document.getElementById('exportAllSupplierOrdersBtn');
     exportAllButton.style.display = groups.length > 1 ? '' : 'none';
