@@ -197,7 +197,13 @@
                                 <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-boundary="viewport" aria-expanded="false">更多</button>
                                 <ul class="dropdown-menu dropdown-menu-end">
                                     {% if is_admin %}
-                                    <li><button type="button" class="dropdown-item" onclick="reassignCustomer({{ c.id }}, {{ c.name|tojson }}, {{ c.salesperson|tojson }})"><i class="bi bi-person-gear me-2"></i>转交客户</button></li>
+                                    <li>
+                                        <button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#reassignModal"
+                                                data-reassign-url="{{ url_for('customer_reassign', id=c.id) }}"
+                                                data-customer-name="{{ c.name }}" data-salesperson="{{ c.salesperson or '' }}">
+                                            <i class="bi bi-person-gear me-2" aria-hidden="true"></i>转交客户
+                                        </button>
+                                    </li>
                                     <li><hr class="dropdown-divider"></li>
                                     {% endif %}
                                     <li>
@@ -300,13 +306,13 @@ function typedConfirm(form, expected, message) {
 </script>
 
 {% if is_admin %}
-<div class="modal fade" id="reassignModal" tabindex="-1" aria-hidden="true">
+<div class="modal fade" id="reassignModal" tabindex="-1" aria-labelledby="reassignTitle" aria-hidden="true">
     <div class="modal-dialog modal-sm"><div class="modal-content">
-        <div class="modal-header"><h5 class="modal-title">转交客户</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-header"><h5 class="modal-title" id="reassignTitle">转交客户</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>
         <form id="reassignForm" method="post">
             <div class="modal-body">
-                <p>将 <strong id="reassignCustName"></strong> 转交给：</p>
-                <select class="form-select" name="salesperson" required>
+                <label class="form-label text-break" for="reassignSalesperson">将 <strong id="reassignCustName"></strong> 转交给</label>
+                <select class="form-select" id="reassignSalesperson" name="salesperson" required>
                     <option value="">— 请选择 —</option>
                     {% for sp in all_salespersons %}
                     <option value="{{ sp.name }}">{{ sp.name }}</option>
@@ -322,13 +328,16 @@ function typedConfirm(form, expected, message) {
     </div></div>
 </div>
 <script>
-function reassignCustomer(id, name, currentSp) {
-    document.getElementById('reassignCustName').textContent = name;
-    var sel = document.querySelector('#reassignForm select');
-    sel.value = currentSp || '';
-    document.getElementById('reassignForm').action = '/customers/' + id + '/reassign';
-    new bootstrap.Modal(document.getElementById('reassignModal')).show();
-}
+document.getElementById('reassignModal').addEventListener('show.bs.modal', function(event) {
+    const trigger = event.relatedTarget;
+    if (!trigger?.dataset.reassignUrl) {
+        event.preventDefault();
+        return;
+    }
+    document.getElementById('reassignCustName').textContent = trigger.dataset.customerName;
+    document.getElementById('reassignSalesperson').value = trigger.dataset.salesperson;
+    document.getElementById('reassignForm').action = trigger.dataset.reassignUrl;
+});
 </script>
 {% endif %}
 {% endblock %}
