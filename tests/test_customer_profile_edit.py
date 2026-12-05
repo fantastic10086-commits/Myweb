@@ -38,17 +38,22 @@ class CustomerProfileEditTests(unittest.TestCase):
         response = self.post_profile({
             'version': version, 'name': '<New customer>', 'country': 'India',
             'contacts_json': json.dumps([{
-                'id': 'new-contact', 'name': 'New client contact', 'phone': '12345',
+                'id': 'new-contact', 'name': 'New client contact', 'phone': '+1 202-555-0142',
                 'email': 'customer@example.test', 'is_default': True,
             }]),
             'salesperson': 'Bob', 'historical_deal_usd': '1000',
         })
         self.assertEqual(response.status_code, 200)
         self.assertIn('&lt;New customer&gt;', response.json['summary'])
-        self.assertIn('customer@example.test', response.json['summary'])
+        detail = self.client.get(f'/customers/{self.customer_id}')
+        self.assertEqual(detail.status_code, 200)
+        for html in (response.json['summary'], detail.get_data(as_text=True)):
+            self.assertEqual(html.count('customer@example.test'), 1)
+            self.assertEqual(html.count('+1 202-555-0142'), 1)
         with fixture.application.app.app_context():
             customer = db.session.get(Customer, self.customer_id)
-            self.assertEqual((customer.name, customer.country, customer.phone), ('<New customer>', '印度', '12345'))
+            self.assertEqual((customer.name, customer.country, customer.phone),
+                             ('<New customer>', '印度', '+1 202-555-0142'))
             self.assertEqual((customer.salesperson, customer.historical_deal_usd), ('Alice', 50))
             self.assertEqual(db.session.get(PI, self.helper.alice_pi).contact_snapshot['name'], 'Original order contact')
             event = AuditLog.query.filter_by(entity_type='customer', entity_id=self.customer_id, action='update').first()
