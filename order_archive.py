@@ -20,8 +20,6 @@ def sync_order_files(session, pi):
                ('PDF_DIR', pi.pdf_path, 'PI PDF'), ('PDF_DIR', pi.excel_path, 'PI Excel')]
     sources += [('UPLOAD_DIR', p.attachment, '回款凭证') for p in pi.payments if not p.deleted_at]
     sources += [('UPLOAD_DIR', e.attachment, '费用附件') for e in pi.expenses]
-    sources += [('UPLOAD_DIR', i.display_image, '订单产品图片') for i in pi.items]
-    sources += [('UPLOAD_DIR', p.image_snapshot, '采购产品图片') for p in pi.procurements]
     sources += [('UPLOAD_DIR', b.attachment, '第 {} 批发货图片'.format(b.batch_no)) for b in pi.shipping_batches]
     existing = {f.stored_name for f in session.query(CustomerFile).filter_by(pi_id=pi.id)}
     count = 0

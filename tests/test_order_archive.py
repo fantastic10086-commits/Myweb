@@ -1,7 +1,7 @@
 import os
 import unittest
 import security_smoke as fixture
-from models import db, PI, Payment, Expense, CustomerFile
+from models import db, PI, Payment, Expense, CustomerFile, Procurement
 from order_archive import sync_order_files
 
 class ArchiveTests(unittest.TestCase):
@@ -33,4 +33,28 @@ class ArchiveTests(unittest.TestCase):
    active_id=CustomerFile.query.filter_by(pi_id=pi.id,original_name=name,deleted_at=None).one().id
   h.login('alice');self.assertEqual(h.client.get('/customer-files/'+str(archive_id)).status_code,404)
   h.login('bob');self.assertEqual(h.client.get('/customer-files/'+str(active_id)).status_code,403)
+
+ def test_product_images_stay_out_of_automatic_order_archives(self):
+  app = fixture.application.app
+  with app.app_context():
+   pi = db.session.get(PI, fixture.SecuritySmokeTests.alice_pi)
+   item = pi.items[0]
+   order_image = 'pi-product-image.png'
+   purchase_image = 'purchase-product-image.png'
+   for name in (order_image, purchase_image):
+    with open(os.path.join(app.config['UPLOAD_DIR'], name), 'wb') as file:
+     file.write(name.encode())
+
+   item.image_override = order_image
+   purchase = Procurement(pi_id=pi.id, pi_item_id=item.id, image_snapshot=purchase_image)
+   db.session.add(purchase)
+   db.session.commit()
+
+   self.assertEqual(sync_order_files(db.session, pi), 0)
+   self.assertEqual(CustomerFile.query.filter_by(pi_id=pi.id).filter(
+       CustomerFile.original_name.in_((order_image, purchase_image)),
+   ).count(), 0)
+   self.assertEqual(item.display_image, order_image)
+   self.assertEqual(purchase.image_snapshot, purchase_image)
+
 if __name__=='__main__':unittest.main()
