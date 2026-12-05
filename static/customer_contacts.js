@@ -1,11 +1,11 @@
-(function () {
-    const hidden = document.getElementById('contactsJson');
+function initCustomerContacts(root) {
+    const hidden = root.querySelector('#contactsJson');
     if (!hidden) return;
     let contacts;
     try { contacts = JSON.parse(hidden.value); } catch (_) { contacts = []; }
     if (!Array.isArray(contacts)) contacts = [];
-    if (!contacts.length) contacts.push({is_default: true});
-    const rows = document.getElementById('contactEditorRows');
+    if (!contacts.length && hidden.dataset.allowEmpty !== 'true') contacts.push({is_default: true});
+    const rows = root.querySelector('#contactEditorRows');
     const fields = [['name', '姓名', 100], ['position', '职位', 100], ['phone', '电话', 50], ['whatsapp', 'WhatsApp', 50], ['email', '邮箱', 200], ['wechat', '微信', 100], ['note', '备注', 1000]];
     function sync() { hidden.value = JSON.stringify(contacts); }
     function render() {
@@ -34,9 +34,11 @@
         });
         sync();
     }
-    document.getElementById('addContact').addEventListener('click', () => {
+    root.querySelector('#addContact').addEventListener('click', () => {
         if (contacts.length >= 50) { alert('每个客户最多保存 50 位联系人。'); return; }
         contacts.push({is_default: !contacts.length}); render();
     });
     render();
-})();
+}
+
+initCustomerContacts(document);

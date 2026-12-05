@@ -1,0 +1,34 @@
+<form id="customerInlineForm" method="post" action="{{ url_for('customer_profile_edit', id=customer.id, return_to=return_to) }}" novalidate>
+    <input type="hidden" name="version" value="{{ customer.version or 1 }}">
+    {% include 'countries.html' %}
+    <fieldset id="customerInlineFields" class="d-grid gap-3">
+        <div>
+            <label class="form-label small mb-1" for="inlineCustomerName">客户名称</label>
+            <input class="form-control form-control-sm" type="text" id="inlineCustomerName" name="name" required maxlength="200" value="{{ customer.name }}">
+        </div>
+        <div>
+            <label class="form-label small mb-1" for="inlineCustomerCountry">国家 / 地区</label>
+            <input class="form-control form-control-sm" type="text" id="inlineCustomerCountry" name="country" maxlength="100"
+                   list="country_list" autocomplete="off" value="{{ customer.country or '' }}">
+        </div>
+        <details id="customerInlineContactDetails">
+            <summary class="fw-semibold text-primary">联系人{% if customer.contact_entries %}（{{ customer.contact_entries|length }}）{% endif %}</summary>
+            <fieldset id="customerInlineContacts" class="mt-2">
+                {% set inline_contacts = true %}
+                {% include '_customer_contacts_editor.html' %}
+            </fieldset>
+        </details>
+        <div>
+            <label class="form-label small mb-1" for="inlineCustomerAddress">地址</label>
+            <textarea class="form-control form-control-sm" id="inlineCustomerAddress" name="address" rows="3">{{ customer.address or '' }}</textarea>
+        </div>
+        <div>
+            <label class="form-label small mb-1" for="inlineCustomerNotes">备注</label>
+            <textarea class="form-control form-control-sm" id="inlineCustomerNotes" name="notes" rows="3">{{ customer.notes or '' }}</textarea>
+        </div>
+        <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-sm btn-primary">保存</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" id="cancelCustomerProfile">取消</button>
+        </div>
+    </fieldset>
+</form>

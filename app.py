@@ -3248,6 +3248,16 @@ def _apply_customer_contacts(customer, entries):
     customer.phone = default.get('phone', '')
 
 
+CUSTOMER_PROFILE_FIELDS = ('name', 'country', 'address', 'notes')
+CUSTOMER_CONTACT_FIELDS = ('contacts', 'contact_person', 'email', 'phone')
+
+
+def _apply_customer_profile(customer, *, partial=False):
+    for field in CUSTOMER_PROFILE_FIELDS:
+        if not partial or field in request.form:
+            setattr(customer, field, request.form.get(field, '').strip())
+
+
 def _pi_contact_selection(customer, pi=None):
     selected = request.form.get('contact_id', '')
     if pi and selected in ('', '__snapshot__') and pi.customer_id == customer.id:
@@ -3333,7 +3343,9 @@ def customer_edit(id):
         except ValueError as exc:
             flash(str(exc), 'danger')
             return _render_customer_form(customer, editing=True)
-        before = _snapshot(customer, ['contacts', 'name', 'country', 'contact_person', 'email', 'phone', 'address', 'salesperson', 'notes', 'customer_type_id', 'priority_level', 'follow_up_status', 'next_follow_up_date', 'version'])
+        audit_fields = (*CUSTOMER_PROFILE_FIELDS, *CUSTOMER_CONTACT_FIELDS, 'salesperson',
+                        'customer_type_id', 'priority_level', 'follow_up_status', 'next_follow_up_date', 'version')
+        before = _snapshot(customer, audit_fields)
         image_file = request.files.get('image')
         if image_file and image_file.filename:
             new_img = _save_upload(image_file)
@@ -3344,13 +3356,10 @@ def customer_edit(id):
                     if os.path.exists(old_path):
                         os.remove(old_path)
                 customer.image = new_img
-        customer.name = request.form.get('name', '').strip()
-        customer.country = request.form.get('country', '').strip()
+        _apply_customer_profile(customer)
         _apply_customer_contacts(customer, contact_entries)
-        customer.address = request.form.get('address', '').strip()
         if is_admin():
             customer.salesperson = request.form.get('salesperson', '').strip()
-        customer.notes = request.form.get('notes', '').strip()
         follow_up_status = request.form.get('follow_up_status', 'needs_followup').strip()
         try:
             customer.customer_type_option = _customer_type_from_request(customer)
@@ -3380,11 +3389,54 @@ def customer_edit(id):
         promote_customer_with_deal(customer, audit=_audit)
         db.session.flush()
         _audit('update', 'customer', customer.id, f'修改客户：{customer.name}', before=before,
-               after=_snapshot(customer, ['contacts', 'name', 'country', 'contact_person', 'email', 'phone', 'address', 'salesperson', 'notes', 'customer_type_id', 'priority_level', 'follow_up_status', 'next_follow_up_date', 'version']))
+               after=_snapshot(customer, audit_fields))
         db.session.commit()
         flash('客户更新成功。', 'success')
         return redirect(_customer_list_return_url())
     return _render_customer_form(customer, editing=True)
+
+
+@app.route('/customers/<int:id>/profile', methods=['GET', 'POST'])
+@login_required
+def customer_profile_edit(id):
+    customer = require_customer_access(db.get_or_404(Customer, id))
+    return_to = _customer_list_return_url()
+    if request.method == 'GET':
+        response = make_response(render_template(
+            '_customer_inline_form.html', customer=customer, return_to=return_to,
+        ))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
+
+    stale_message = '该客户已被其他人修改。请保留未保存的内容，取消后重新打开编辑。'
+    if _submitted_version(customer) != (customer.version or 1):
+        return jsonify(error=stale_message), 409
+    name = request.form.get('name', '').strip()
+    if not name or len(name) > 200:
+        return jsonify(error='客户名称不能为空，且最多 200 个字符。'), 400
+    if len(request.form.get('country', '').strip()) > 100:
+        return jsonify(error='国家 / 地区最多 100 个字符。'), 400
+    try:
+        contacts = _customer_contacts_from_form(customer) if 'contacts_json' in request.form else None
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+
+    audit_fields = (*CUSTOMER_PROFILE_FIELDS, *CUSTOMER_CONTACT_FIELDS, 'version')
+    before = _snapshot(customer, audit_fields)
+    _apply_customer_profile(customer, partial=True)
+    if contacts is not None:
+        _apply_customer_contacts(customer, contacts)
+    customer.version = (customer.version or 1) + 1
+    try:
+        _audit('update', 'customer', customer.id, f'修改客户：{customer.name}', before=before,
+               after=_snapshot(customer, audit_fields))
+        db.session.commit()
+    except StaleDataError:
+        db.session.rollback()
+        return jsonify(error=stale_message), 409
+    return jsonify(name=customer.name, summary=render_template(
+        '_customer_info_summary.html', customer=customer, return_to=return_to,
+    ))
 
 
 @app.route('/api/customers/add', methods=['POST'])

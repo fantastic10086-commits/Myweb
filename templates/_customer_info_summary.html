@@ -1,0 +1,30 @@
+{% if customer.image %}
+<div class="text-center mb-3">
+    <img src="{{ url_for('uploaded_file', filename=customer.image) }}" alt="{{ customer.name }}" style="max-height:150px;max-width:100%;border-radius:4px;border:1px solid #ddd;">
+</div>
+{% endif %}
+<table class="table table-sm mb-0 customer-info-table">
+    <tr><th class="ps-0">名称</th><td class="pe-0">{{ customer.name }}</td></tr>
+    <tr><th class="ps-0">国家</th><td class="pe-0">{{ customer.country or '-' }}</td></tr>
+    <tr><th class="ps-0">联系人</th><td class="pe-0">
+    {% for contact in customer.contact_entries %}
+    <div class="border-bottom pb-2 mb-2"><strong>{{ contact.name or '未填写姓名' }}</strong>{% if contact.is_default %} <span class="badge bg-primary">默认</span>{% endif %}
+    {% if contact.position %}<div>{{ contact.position }}</div>{% endif %}
+    {% if contact.phone %}<div>电话：{{ contact.phone }}</div>{% endif %}
+    {% if contact.whatsapp %}<div>WhatsApp：{{ contact.whatsapp }}</div>{% endif %}
+    {% if contact.wechat %}<div>微信：{{ contact.wechat }}</div>{% endif %}
+    {% if contact.email %}<div>邮箱：{{ contact.email }}</div>{% endif %}
+    {% if contact.note %}<div class="text-muted" style="white-space:pre-wrap">{{ contact.note }}</div>{% endif %}</div>
+    {% else %}暂无联系人{% endfor %}
+    </td></tr>
+    <tr><th class="ps-0">业务员</th><td class="pe-0">{{ customer.salesperson or '-' }}</td></tr>
+    <tr><th class="ps-0">邮箱</th><td class="pe-0">{{ customer.email or '-' }}</td></tr>
+    <tr><th class="ps-0">电话</th><td class="pe-0">{{ customer.phone or '-' }}</td></tr>
+    <tr><th class="ps-0">系统内成交额（USD）</th><td class="pe-0"><strong class="text-success">${{ '%.2f'|format(customer.total_deal_usd or 0) }}</strong></td></tr>
+
+    <tr><th class="ps-0">历史成交额（USD）</th><td>${{ '%.2f'|format(customer.historical_deal_usd or 0) }}<small class="text-muted d-block">截至 {{ customer.historical_deal_cutoff or '未录入' }}</small>{% if customer.historical_deal_note %}<small class="d-block" style="white-space:pre-wrap;">{{ customer.historical_deal_note }}</small>{% endif %}<a href="{{ url_for('customer_history_edit', id=customer.id, return_to=return_to) }}" class="btn btn-sm btn-outline-primary mt-1">录入 / 修改历史成交额</a></td></tr>
+    <tr><th class="ps-0">累计成交额（USD）</th><td><strong class="text-success">${{ '%.2f'|format(customer.cumulative_deal_usd) }}</strong></td></tr>
+    <tr><th class="ps-0">创建时间</th><td class="pe-0">{{ customer.created_at.strftime('%Y-%m-%d %H:%M') if customer.created_at else '-' }}</td></tr>
+    <tr><th class="ps-0">地址</th><td class="pe-0" style="white-space:pre-wrap;">{{ customer.address or '-' }}</td></tr>
+    <tr><th class="ps-0">备注</th><td class="pe-0" style="white-space:pre-wrap;">{{ customer.notes or '-' }}</td></tr>
+</table>
