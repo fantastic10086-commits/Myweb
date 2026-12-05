@@ -143,13 +143,26 @@ class CustomerFollowUp(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
+class CustomerFolder(db.Model):
+    """A named subfolder under a customer's general files."""
+    __tablename__ = 'customer_folders'
+    __table_args__ = (db.UniqueConstraint('customer_id', 'name'),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('customers.id'), nullable=False)
+    name = db.Column(db.String(100, collation='NOCASE'), nullable=False)
+
+    customer = db.relationship('Customer', backref=db.backref('folders', cascade='all, delete-orphan'))
+
+
 class CustomerFile(db.Model):
-    """A private file stored in a customer's main folder or one PI subfolder."""
+    """A private file in general customer files, a named subfolder, or a PI folder."""
     __tablename__ = 'customer_files'
 
     id = db.Column(db.Integer, primary_key=True)
     customer_id = db.Column(db.Integer, db.ForeignKey('customers.id'), nullable=False, index=True)
     pi_id = db.Column(db.Integer, db.ForeignKey('pis.id'), nullable=True, index=True)
+    folder_id = db.Column(db.Integer, db.ForeignKey('customer_folders.id'), nullable=True)
     stored_name = db.Column(db.String(100), nullable=False, unique=True)
     original_name = db.Column(db.String(255), nullable=False)
     mime_type = db.Column(db.String(100), nullable=False, default='application/octet-stream')
@@ -161,6 +174,7 @@ class CustomerFile(db.Model):
 
     customer = db.relationship('Customer', backref=db.backref('files', lazy=True, cascade='all, delete-orphan'))
     pi = db.relationship('PI', backref=db.backref('customer_files', lazy=True))
+    folder = db.relationship('CustomerFolder')
 
     @property
     def extension(self):

@@ -50,7 +50,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.orm.exc import StaleDataError
 from models import (
-    db, Currency, PINumberSequence, PICreateSubmission, Customer, CustomerType, CustomerFollowUp, CustomerFile, Product, PI, PIItem, PIDraft, Salesperson, User, Account,
+    db, Currency, PINumberSequence, PICreateSubmission, Customer, CustomerType, CustomerFollowUp, CustomerFile, CustomerFolder, Product, PI, PIItem, PIDraft, Salesperson, User, Account,
     FieldOption, Payment, FinanceReview, Expense, Supplier, Procurement, ProcurementAttachment, AuditLog, DispatchSubmission, PayrollProfile, PayrollSlip,
     DocumentTemplate, PackingList, PackingBatch, PackingBox, PackingItem, ShippingBatch,
     CustomsDocument, CustomsRevision, TranslationCache,
@@ -473,7 +473,7 @@ def _migrate_db():
         'customs_documents': {},
         'customs_revisions': {},
         'customer_follow_ups': {},
-        'customer_files': {},
+        'customer_files': {'folder_id': ('INTEGER REFERENCES customer_folders(id)', 'NULL')},
         'users': {
             'account': ('VARCHAR(100)', "''"),
             'active': ('BOOLEAN', '1'),
@@ -3649,6 +3649,8 @@ def customer_detail(id):
     active_files = CustomerFile.query.filter_by(customer_id=id).filter(
         CustomerFile.deleted_at.is_(None)
     ).order_by(CustomerFile.created_at.desc(), CustomerFile.id.desc()).all()
+    customer_folders = CustomerFolder.query.filter_by(customer_id=id).order_by(CustomerFolder.name).all()
+    folder_files = {folder.id: [] for folder in customer_folders}
     general_files = []
     archived_pi_files = []
     pi_files = {}
@@ -3657,7 +3659,7 @@ def customer_detail(id):
         if customer_file.pi_id in active_pi_ids:
             pi_files.setdefault(customer_file.pi_id, []).append(customer_file)
         elif customer_file.pi_id is None:
-            general_files.append(customer_file)
+            folder_files.get(customer_file.folder_id, general_files).append(customer_file)
         else:
             archived_pi_files.append(customer_file)
     resp = make_response(render_template('customer_detail.html', customer=customer, pis=pis,
@@ -3667,6 +3669,8 @@ def customer_detail(id):
                                           purchased_products=purchased_products,
                                           customer_folder_pis=all_pis,
                                           general_files=general_files, pi_files=pi_files,
+                                          customer_folders=customer_folders, folder_files=folder_files,
+                                          selected_customer_folder=request.args.get('customer_folder', type=int),
                                           archived_pi_files=archived_pi_files,
                                           customer_file_count=len(active_files),
                                           follow_ups=follow_ups, suggested_date=suggested_date,
@@ -3731,29 +3735,79 @@ def customer_follow_up_add(id):
     return redirect(url_for('customer_detail', id=id, _anchor='follow-ups'))
 
 
+@app.post('/customers/<int:id>/folders')
+@login_required
+def customer_folder_create(id):
+    customer = require_customer_access(db.get_or_404(Customer, id))
+    return_to = _customer_list_return_url()
+    name = request.form.get('name', '').strip()
+    if not name or len(name) > 100 or any(char in '/\\' or not char.isprintable() for char in name):
+        flash('请输入 1 至 100 字的文件夹名称，名称中不能包含斜杠或控制字符。', 'danger')
+        return redirect(url_for('customer_detail', id=id, return_to=return_to, _anchor='customer-files'))
+
+    folder = CustomerFolder(customer_id=customer.id, name=name)
+    db.session.add(folder)
+    try:
+        db.session.flush()
+        _audit('create', 'customer_folder', folder.id, f'新建客户子文件夹：{name}',
+               after={'customer_id': customer.id, 'name': name})
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        folder = CustomerFolder.query.filter_by(customer_id=id, name=name).first()
+        if folder is None:
+            raise
+        flash('同名文件夹已存在，已为你选中。', 'warning')
+    else:
+        flash(f'已创建文件夹“{name}”。', 'success')
+    return redirect(url_for('customer_detail', id=id, return_to=return_to,
+                            customer_folder=folder.id, _anchor='customer-files'))
+
+
+def _customer_file_upload_destination(customer_id):
+    destination = request.form.get('destination')
+    # Retain uploads from forms opened before the destination selector changed.
+    pi_id = request.form.get('pi_id', type=int) if destination is None else None
+    folder = None
+    if destination:
+        match = re.fullmatch(r'(pi|folder):([1-9][0-9]{0,18})', destination)
+        if not match or int(match[2]) > 2**63 - 1:
+            abort(400, description='请选择有效的存入文件夹。')
+        if match[1] == 'folder':
+            folder = CustomerFolder.query.filter_by(id=int(match[2]), customer_id=customer_id).first()
+            if folder is None:
+                abort(400, description='请选择该客户名下的有效子文件夹。')
+        else:
+            pi_id = int(match[2])
+    pi = None
+    if pi_id:
+        pi = PI.query.filter_by(id=pi_id, customer_id=customer_id, deleted_at=None).first()
+        if pi is None:
+            abort(400, description='请选择该客户名下的有效 PI 文件夹。')
+    return pi, folder
+
+
 @app.route('/customers/<int:id>/files', methods=['POST'])
 @login_required
 def customer_file_upload(id):
     customer = Customer.query.get_or_404(id)
     require_customer_access(customer)
+    pi, folder = _customer_file_upload_destination(id)
+    folder_url = url_for('customer_detail', id=id, customer_folder=folder.id if folder else None,
+                         return_to=_customer_list_return_url() if request.form.get('return_to') else None,
+                         _anchor='customer-files')
     uploads = [item for item in request.files.getlist('files') if item and item.filename]
     if not uploads:
         flash('请选择要上传的文件。', 'danger')
-        return redirect(url_for('customer_detail', id=id, _anchor='customer-files'))
+        return redirect(folder_url)
     if len(uploads) > 8:
         flash('每次最多上传 8 个文件。', 'danger')
-        return redirect(url_for('customer_detail', id=id, _anchor='customer-files'))
+        return redirect(folder_url)
 
-    pi_id = request.form.get('pi_id', type=int)
-    pi = None
-    if pi_id:
-        pi = PI.query.filter_by(id=pi_id, customer_id=customer.id).filter(PI.deleted_at.is_(None)).first()
-        if not pi:
-            abort(400, description='请选择该客户名下的有效 PI 文件夹。')
     note = request.form.get('note', '').strip()
     if len(note) > 300:
         flash('文件说明不能超过 300 个字符。', 'danger')
-        return redirect(url_for('customer_detail', id=id, _anchor='customer-files'))
+        return redirect(folder_url)
 
     validated = []
     try:
@@ -3761,7 +3815,7 @@ def customer_file_upload(id):
             validated.append((upload, *_validate_customer_file(upload)))
     except ValueError as exc:
         flash(str(exc), 'danger')
-        return redirect(url_for('customer_detail', id=id, _anchor='customer-files'))
+        return redirect(folder_url)
 
     saved_names = []
     try:
@@ -3769,7 +3823,7 @@ def customer_file_upload(id):
             stored_name = _save_customer_file(upload, extension)
             saved_names.append(stored_name)
             record = CustomerFile(
-                customer_id=customer.id, pi_id=pi.id if pi else None,
+                customer_id=customer.id, pi_id=pi.id if pi else None, folder=folder,
                 stored_name=stored_name, original_name=original_name,
                 mime_type=mime_type, size_bytes=size, note=note,
                 created_by=current_salesperson_name() or session.get('username', ''),
@@ -3779,6 +3833,7 @@ def customer_file_upload(id):
             _audit('create', 'customer_file', record.id,
                    f'上传客户文件：{customer.name} / {original_name}', after={
                        'customer_id': customer.id, 'pi_id': record.pi_id,
+                       'folder_id': record.folder_id,
                        'original_name': original_name, 'size_bytes': size,
                    })
         db.session.commit()
@@ -3787,9 +3842,9 @@ def customer_file_upload(id):
         for stored_name in saved_names:
             _remove_upload(stored_name)
         raise
-    folder_name = pi.pi_number if pi else '客户资料'
+    folder_name = folder.name if folder else (pi.pi_number if pi else '客户资料')
     flash(f'已上传 {len(validated)} 个文件到“{folder_name}”。', 'success')
-    return redirect(url_for('customer_detail', id=id, _anchor='customer-files'))
+    return redirect(folder_url)
 
 
 @app.route('/api/pi/<int:pi_id>/customs-attachments', methods=['GET','POST'])
@@ -4001,7 +4056,8 @@ def customer_file_delete(id):
            })
     db.session.commit()
     flash('文件已移除。', 'success')
-    return redirect(url_for('customer_detail', id=customer.id, _anchor='customer-files'))
+    return redirect(url_for('customer_detail', id=customer.id, customer_folder=record.folder_id,
+                            _anchor='customer-files'))
 
 
 def performance_receipts():

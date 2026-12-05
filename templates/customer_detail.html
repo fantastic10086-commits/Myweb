@@ -243,19 +243,68 @@
         </div>
         <div class="tab-pane fade" id="customer-files" role="tabpanel" aria-labelledby="files-tab">
             <div class="card mb-3">
-                <div class="card-header"><h5 class="mb-0"><i class="bi bi-cloud-arrow-up me-1"></i>上传文件</h5></div>
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <h5 class="mb-0"><i class="bi bi-cloud-arrow-up me-1"></i>上传文件</h5>
+                    <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="modal" data-bs-target="#newCustomerFolderModal">
+                        <i class="bi bi-folder-plus me-1" aria-hidden="true"></i>新建子文件夹
+                    </button>
+                </div>
                 <div class="card-body">
                     <form method="post" action="{{ url_for('customer_file_upload', id=customer.id) }}" enctype="multipart/form-data" class="row g-2 align-items-start">
+                        <input type="hidden" name="return_to" value="{{ return_to }}">
                         <div class="col-md-5"><label class="form-label">文件 <span class="text-danger">*</span></label><input class="form-control" type="file" name="files" multiple required accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"><small class="text-muted">每次最多 8 个，每个最大 20 MB。</small></div>
-                        <div class="col-md-4"><label class="form-label">存入文件夹</label><select class="form-select" name="pi_id"><option value="">客户资料（通用）</option>{% for pi in customer_folder_pis %}<option value="{{ pi.id }}">订单 / {{ pi.pi_number }} / {{ pi.issue_date.strftime('%Y-%m-%d') if pi.issue_date else '-' }}</option>{% endfor %}</select></div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="customerFileDestination">存入文件夹</label>
+                            <select class="form-select" id="customerFileDestination" name="destination">
+                                <option value="">客户资料（通用）</option>
+                                {% if customer_folders %}
+                                <optgroup label="客户资料子文件夹">
+                                    {% for folder in customer_folders %}
+                                    <option value="folder:{{ folder.id }}" {% if folder.id == selected_customer_folder %}selected{% endif %}>{{ folder.name }}</option>
+                                    {% endfor %}
+                                </optgroup>
+                                {% endif %}
+                                {% if customer_folder_pis %}
+                                <optgroup label="订单文件夹">
+                                    {% for pi in customer_folder_pis %}
+                                    <option value="pi:{{ pi.id }}">订单 / {{ pi.pi_number }} / {{ pi.issue_date.strftime('%Y-%m-%d') if pi.issue_date else '-' }}</option>
+                                    {% endfor %}
+                                </optgroup>
+                                {% endif %}
+                            </select>
+                        </div>
                         <div class="col-md-3"><label class="form-label">文件说明</label><input class="form-control" type="text" name="note" maxlength="300" placeholder="选填"></div>
                         <div class="col-12 text-end"><button class="btn btn-primary" type="submit"><i class="bi bi-upload me-1"></i>上传到客户文件夹</button></div>
                     </form>
                 </div>
             </div>
             <div class="card mb-3">
-                <div class="card-header d-flex justify-content-between align-items-center"><h5 class="mb-0"><i class="bi bi-folder me-1"></i>客户资料</h5><span class="badge bg-secondary">{{ general_files|length }}</span></div>
+                <div class="card-header d-flex justify-content-between align-items-center"><h5 class="mb-0"><i class="bi bi-folder me-1"></i>客户资料</h5><span class="badge bg-secondary">{{ general_files|length + (folder_files.values()|map('length')|sum) }}</span></div>
+                {% if general_files or not customer_folders %}
                 <div class="card-body py-0">{% for file in general_files %}{{ customer_file_row(file) }}{% else %}<div class="text-center text-muted py-4">暂无通用文件。</div>{% endfor %}</div>
+                {% endif %}
+                {% if customer_folders %}
+                <div class="accordion accordion-flush">
+                    {% for folder in customer_folders %}
+                    {% set expanded = folder.id == selected_customer_folder %}
+                    <div class="accordion-item">
+                        <h2 class="accordion-header" id="customerFolderHeading{{ folder.id }}">
+                            <button class="accordion-button{% if not expanded %} collapsed{% endif %}" type="button" data-bs-toggle="collapse"
+                                    data-bs-target="#customerFolder{{ folder.id }}" aria-controls="customerFolder{{ folder.id }}" aria-expanded="{{ 'true' if expanded else 'false' }}">
+                                <i class="bi bi-folder2 me-2" aria-hidden="true"></i><span class="text-break me-2">{{ folder.name }}</span>
+                                <span class="badge bg-secondary ms-auto me-2">{{ folder_files[folder.id]|length }}</span>
+                            </button>
+                        </h2>
+                        <div id="customerFolder{{ folder.id }}" class="accordion-collapse collapse{% if expanded %} show{% endif %}" aria-labelledby="customerFolderHeading{{ folder.id }}">
+                            <div class="accordion-body py-0">
+                                {% for file in folder_files[folder.id] %}{{ customer_file_row(file) }}
+                                {% else %}<div class="text-center text-muted py-4">此文件夹暂无文件。</div>{% endfor %}
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
             </div>
             <div class="accordion mb-4" id="piFileFolders">
                 {% for pi in customer_folder_pis %}
@@ -277,6 +326,26 @@
     </div>
 </div>
 
+<div class="modal fade" id="newCustomerFolderModal" tabindex="-1" aria-labelledby="newCustomerFolderTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" method="post" action="{{ url_for('customer_folder_create', id=customer.id) }}">
+            <input type="hidden" name="return_to" value="{{ return_to }}">
+            <div class="modal-header">
+                <h5 class="modal-title" id="newCustomerFolderTitle">新建子文件夹</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label" for="customerFolderName">文件夹名称</label>
+                <input class="form-control" id="customerFolderName" name="name" maxlength="100" required>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">取消</button>
+                <button class="btn btn-primary" type="submit">创建</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <div class="modal fade" id="piPreviewModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-xl"><div class="modal-content">
         <div class="modal-header"><h5 class="modal-title">PI 预览</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
@@ -289,6 +358,9 @@
 <script src="{{ url_for('static', filename='customer_contacts.js', v='20261205-profile') }}"></script>
 <script src="{{ url_for('static', filename='customer_profile.js', v='20261205-profile') }}"></script>
 <script>
+document.getElementById('newCustomerFolderModal').addEventListener('shown.bs.modal', function() {
+    document.getElementById('customerFolderName').focus();
+});
 var followDefaults = {{ follow_up_defaults|tojson }};
 var requestedTab = window.location.hash;
 var requestedFolderId = new URLSearchParams(window.location.search).get('order_folder') || '';
