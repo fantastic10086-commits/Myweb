@@ -4,6 +4,7 @@
 {% block content %}
 {% set filter_args = dict(search=search, country=country_filter, department=department.id if department else none,
                           sp=sp_filter, customer_type=customer_type, follow=follow_filter,
+                          has_contact=contact_filter, has_notes=notes_filter,
                           deal_min=deal_min, deal_max=deal_max, date_from=date_from, date_to=date_to) %}
 <div class="row mb-3 align-items-center">
     <div class="col-md-6">
@@ -73,22 +74,39 @@
                 </div>
             </div>
             <div class="row g-2 mx-0 align-items-end">
-                <div class="col-6 col-md-3">
+                <div class="col-6 col-md-3 col-xl-2">
                     <label class="form-label small mb-1" for="dealMinFilter">成交额下限（USD）</label>
                     <input type="number" step="0.01" class="form-control form-control-sm" id="dealMinFilter" name="deal_min" placeholder="最低金额" value="{{ deal_min }}">
                 </div>
-                <div class="col-6 col-md-3">
+                <div class="col-6 col-md-3 col-xl-2">
                     <label class="form-label small mb-1" for="dealMaxFilter">成交额上限（USD）</label>
                     <input type="number" step="0.01" class="form-control form-control-sm" id="dealMaxFilter" name="deal_max" placeholder="最高金额" value="{{ deal_max }}">
                 </div>
-                <div class="col-6 col-md-3">
+                <div class="col-6 col-md-3 col-xl-2">
+                    <label class="form-label small mb-1" for="customerHasContact">是否有联系人</label>
+                    <select class="form-select form-select-sm" id="customerHasContact" name="has_contact">
+                        <option value="">— 全部 —</option>
+                        <option value="yes" {% if contact_filter == 'yes' %}selected{% endif %}>有联系人</option>
+                        <option value="no" {% if contact_filter == 'no' %}selected{% endif %}>无联系人</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-3 col-xl-2">
+                    <label class="form-label small mb-1" for="customerHasNotes">是否有备注</label>
+                    <select class="form-select form-select-sm" id="customerHasNotes" name="has_notes">
+                        <option value="">— 全部 —</option>
+                        <option value="yes" {% if notes_filter == 'yes' %}selected{% endif %}>有备注</option>
+                        <option value="no" {% if notes_filter == 'no' %}selected{% endif %}>无备注</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-3 col-xl-2">
                     <label class="form-label small mb-1" for="customerDateFrom">创建开始日期</label>
                     <input type="date" class="form-control form-control-sm" id="customerDateFrom" name="date_from" value="{{ date_from }}">
                 </div>
-                <div class="col-6 col-md-3">
+                <div class="col-6 col-md-3 col-xl-2">
                     <div class="d-flex justify-content-between">
                         <label class="form-label small mb-1" for="customerDateTo">创建结束日期</label>
-                        {% if search or sp_filter or customer_type or follow_filter or country_filter or department or deal_min or deal_max or date_from or date_to %}
+                        {% if search or sp_filter or customer_type or follow_filter or contact_filter or notes_filter
+                              or country_filter or department or deal_min or deal_max or date_from or date_to %}
                         <a href="{{ url_for('customer_list', clear_filters=1) }}" class="text-danger small text-decoration-none">清除</a>
                         {% endif %}
                     </div>

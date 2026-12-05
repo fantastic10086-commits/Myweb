@@ -2,7 +2,7 @@
 import unittest
 from urllib.parse import urlparse, parse_qs
 import security_smoke as fixture
-from models import User, db, UserListPreference
+from models import Customer, User, db, UserListPreference
 from list_preferences import FILTERS
 application = fixture.application
 
@@ -22,7 +22,7 @@ class PreferenceTests(unittest.TestCase):
  def path(self,endpoint):
   with application.app.test_request_context():return fixture.application.url_for(endpoint)
  def test_all_lists_restore_and_clear(self):
-  cases={'customer_list':{'search':'synthetic','country':'Brazil','department':'1'},'product_list':{'search':'synthetic','sort':'name','page':'2'},'pi_list':{'country':'Brazil','department':'1'},'procurement_select':{'order_status':['pending','partial']},'packing_list_index':{'status':'draft'},'fees_report':{'profit_status':'incomplete_cost'},'sales_stats':{'sp':'Alice'},'audit_logs':{'entity_type':'payment','page':'2'},'finance_reconciliation':{'tab':'expense','month':'','status':'unpaid'}}
+  cases={'customer_list':{'search':'synthetic','country':'Brazil','department':'1','has_contact':'yes','has_notes':'no'},'product_list':{'search':'synthetic','sort':'name','page':'2'},'pi_list':{'country':'Brazil','department':'1'},'procurement_select':{'order_status':['pending','partial']},'packing_list_index':{'status':'draft'},'fees_report':{'profit_status':'incomplete_cost'},'sales_stats':{'sp':'Alice'},'audit_logs':{'entity_type':'payment','page':'2'},'finance_reconciliation':{'tab':'expense','month':'','status':'unpaid'}}
   for endpoint,args in cases.items():
    with self.subTest(endpoint=endpoint):
     path=self.path(endpoint)
@@ -32,6 +32,35 @@ class PreferenceTests(unittest.TestCase):
     for k,v in args.items():self.assertEqual(actual[k],v if isinstance(v,list) else [v])
     self.assertEqual(self.client.get(path+'?clear_filters=1',follow_redirects=True).status_code,200)
     self.assertEqual(self.client.get(path).status_code,200)
+ def test_customer_contact_and_notes_filters_combine_with_country(self):
+  country = '墨西哥'
+  names = {'both': 'Presence Both', 'legacy': 'Presence Legacy',
+           'notes': 'Presence Notes', 'empty': 'Presence Empty', 'outside': 'Presence Outside'}
+  with application.app.app_context():
+   db.session.add_all([
+       Customer(name=names['both'], country=country, salesperson='Alice',
+                contacts=[{'name': 'Contact with only a name'}], notes='客户备注'),
+       Customer(name=names['legacy'], country=country, salesperson='Alice', email='legacy@example.test'),
+       Customer(name=names['notes'], country=country, salesperson='Alice', notes='有备注'),
+       Customer(name=names['empty'], country=country, salesperson='Alice',
+                contacts=[], contact_person='Stale legacy name', notes=' \r\n\t\u3000'),
+       Customer(name=names['outside'], country='巴西', salesperson='Alice',
+                contacts=[{'name': 'Other country contact'}], notes='有备注'),
+   ])
+   db.session.commit()
+  self.signin('alice')
+  cases = {('yes', 'yes'): 'both', ('yes', 'no'): 'legacy',
+           ('no', 'yes'): 'notes', ('no', 'no'): 'empty'}
+  for (contact, notes), expected in cases.items():
+   with self.subTest(contact=contact, notes=notes):
+    response = self.client.get('/customers', query_string={
+        'search': 'Presence', 'country': country, 'has_contact': contact, 'has_notes': notes,
+    })
+    self.assertEqual(response.status_code, 200)
+    self.assertEqual({key for key, name in names.items() if name in response.text}, {expected})
+    self.assertIn(f'has_contact={contact}', response.text)
+    self.assertIn(f'has_notes={notes}', response.text)
+
  def test_users_and_explicit_empty_are_independent(self):
   path=self.path('product_list')
   self.client.get(path+'?search=demo&filter=inactive&page=2')

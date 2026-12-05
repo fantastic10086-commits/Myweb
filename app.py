@@ -2956,6 +2956,8 @@ def customer_list():
     date_to = request.args.get('date_to', '').strip()
     customer_type = request.args.get('customer_type', '').strip()
     follow_filter = request.args.get('follow', '').strip()
+    contact_filter = request.args.get('has_contact', '')
+    notes_filter = request.args.get('has_notes', '')
 
     cumulative = func.coalesce(Customer.total_deal_usd, 0) + func.coalesce(Customer.historical_deal_usd, 0)
     customer_type_options = _customer_types_query().all()
@@ -3002,6 +3004,17 @@ def customer_list():
         query = query.filter(Customer.follow_up_status == 'waiting_reply')
     elif follow_filter == 'paused':
         query = query.filter(Customer.follow_up_status == 'paused')
+    if contact_filter in ('yes', 'no'):
+        # Match Customer.contact_entries, including older single-contact records.
+        has_contact = case(
+            (func.json_type(Customer.contacts) == 'array', func.json_array_length(Customer.contacts) > 0),
+            else_=or_(func.coalesce(Customer.contact_person, '') != '',
+                      func.coalesce(Customer.phone, '') != '', func.coalesce(Customer.email, '') != ''),
+        )
+        query = query.filter(has_contact if contact_filter == 'yes' else ~has_contact)
+    if notes_filter in ('yes', 'no'):
+        has_notes = func.trim(func.coalesce(Customer.notes, ''), ' \t\r\n\v\f\u00a0\u3000') != ''
+        query = query.filter(has_notes if notes_filter == 'yes' else ~has_notes)
     if deal_min_str:
         try:
             query = query.filter(cumulative >= float(deal_min_str))
@@ -3048,6 +3061,7 @@ def customer_list():
                            departments=departments, department=department,
                            date_from=date_from, date_to=date_to, page=page,
                            customer_type=customer_type, follow_filter=follow_filter, today=today,
+                           contact_filter=contact_filter, notes_filter=notes_filter,
                            customer_type_options=customer_type_options,
                            total_pages=total_pages, total=total,
                            filter_total_deal=filter_total_deal)
