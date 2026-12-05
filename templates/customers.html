@@ -2,6 +2,9 @@
 {% block title %}客户{% endblock %}
 
 {% block content %}
+{% set filter_args = dict(search=search, country=country_filter, department=department.id if department else none,
+                          sp=sp_filter, customer_type=customer_type, follow=follow_filter,
+                          deal_min=deal_min, deal_max=deal_max, date_from=date_from, date_to=date_to) %}
 <div class="row mb-3 align-items-center">
     <div class="col-md-6">
         <h2><i class="bi bi-people me-2"></i>客户 <small class="text-muted fs-6"><span id="customerTotal">({{ total }})</span></small></h2>
@@ -17,61 +20,82 @@
 <!-- Filter Bar -->
 <div class="card mb-3">
     <div class="card-body py-2">
-        <form method="get" class="row g-2 align-items-end">
-            <div class="col-md-2">
-                <label class="form-label small mb-1">搜索</label>
-                <input type="text" name="search" class="form-control form-control-sm" placeholder="名称, country, contact..." value="{{ search }}">
+        <form method="get" id="customerFilters" class="d-grid gap-2">
+            <div class="row g-2 mx-0">
+                <div class="col-6 {{ 'col-lg-2' if is_admin else 'col-lg-4' }}">
+                    <label class="form-label small mb-1" for="customerSearch">搜索</label>
+                    <input type="text" id="customerSearch" name="search" class="form-control form-control-sm" placeholder="名称、国家、联系人…" value="{{ search }}">
+                </div>
+                <div class="col-6 col-lg-2">
+                    <label class="form-label small mb-1" for="customerCountryFilter">国家</label>
+                    <select class="form-select form-select-sm" id="customerCountryFilter" name="country">
+                        <option value="">— 全部 —</option>
+                        {% if country_filter and country_filter not in country_options %}
+                        <option value="{{ country_filter }}" selected>{{ country_filter }}</option>
+                        {% endif %}
+                        {% for country in country_options %}
+                        <option value="{{ country }}" {% if country == country_filter %}selected{% endif %}>{{ country }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-6 col-lg-2">
+                    <label class="form-label small mb-1" for="customerTypeFilter">客户类型</label>
+                    <select class="form-select form-select-sm" id="customerTypeFilter" name="customer_type">
+                        <option value="">— 全部 —</option>
+                        {% for item in customer_type_options %}
+                        <option value="{{ item.id }}" {% if customer_type == item.id|string %}selected{% endif %}>{{ item.name }}{% if not item.active %}（已停用）{% endif %}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-6 col-lg-2">
+                    <label class="form-label small mb-1" for="customerFollowFilter">跟进情况</label>
+                    <select class="form-select form-select-sm" id="customerFollowFilter" name="follow">
+                        <option value="">— 全部 —</option>
+                        <option value="today" {% if follow_filter == 'today' %}selected{% endif %}>今天跟进</option>
+                        <option value="overdue" {% if follow_filter == 'overdue' %}selected{% endif %}>已逾期</option>
+                        <option value="waiting_reply" {% if follow_filter == 'waiting_reply' %}selected{% endif %}>等待客户回复</option>
+                        <option value="paused" {% if follow_filter == 'paused' %}selected{% endif %}>暂不跟进</option>
+                    </select>
+                </div>
+                {% if is_admin %}
+                <div class="col-6 col-lg-2">
+                    {% include '_list_department_filter.html' %}
+                </div>
+                {% endif %}
+                <div class="col-6 col-lg-2">
+                    <label class="form-label small mb-1" for="customerSalespersonFilter">业务员</label>
+                    <select class="form-select form-select-sm" id="customerSalespersonFilter" name="sp">
+                        <option value="">— 全部 —</option>
+                        {% for sp in all_salespersons %}
+                        <option value="{{ sp.name }}" {% if sp_filter == sp.name %}selected{% endif %}>{{ sp.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
             </div>
-            <div class="col-md-2">
-                <label class="form-label small mb-1">客户类型</label>
-                <select class="form-select form-select-sm" name="customer_type">
-                    <option value="">— 全部 —</option>
-                    {% for item in customer_type_options %}
-                    <option value="{{ item.id }}" {% if customer_type == item.id|string %}selected{% endif %}>{{ item.name }}{% if not item.active %}（已停用）{% endif %}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label small mb-1">跟进情况</label>
-                <select class="form-select form-select-sm" name="follow">
-                    <option value="">— 全部 —</option>
-                    <option value="today" {% if follow_filter == 'today' %}selected{% endif %}>今天跟进</option>
-                    <option value="overdue" {% if follow_filter == 'overdue' %}selected{% endif %}>已逾期</option>
-                    <option value="waiting_reply" {% if follow_filter == 'waiting_reply' %}selected{% endif %}>等待客户回复</option>
-                    <option value="paused" {% if follow_filter == 'paused' %}selected{% endif %}>暂不跟进</option>
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label small mb-1">业务员</label>
-                <select class="form-select form-select-sm" name="sp">
-                    <option value="">— 全部 —</option>
-                    {% for sp in all_salespersons %}
-                    <option value="{{ sp.name }}" {% if sp_filter == sp.name %}selected{% endif %}>{{ sp.name }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label small mb-1">成交额下限（USD）</label>
-                <input type="number" step="0.01" class="form-control form-control-sm" name="deal_min" placeholder="最低金额" value="{{ deal_min }}">
-            </div>
-            <div class="col-md-1">
-                <label class="form-label small mb-1">上限</label>
-                <input type="number" step="0.01" class="form-control form-control-sm" name="deal_max" placeholder="上限" value="{{ deal_max }}">
-            </div>
-            <div class="col-md-2">
-                <label class="form-label small mb-1">创建日期从</label>
-                <input type="date" class="form-control form-control-sm" name="date_from" value="{{ date_from }}">
-            </div>
-            <div class="col-md-2">
-                <label class="form-label small mb-1 d-flex justify-content-between">
-                    <span>至</span>
-                    {% if search or sp_filter or customer_type or follow_filter or deal_min or deal_max or date_from or date_to %}
-                    <a href="{{ url_for('customer_list', clear_filters=1) }}" class="text-danger small text-decoration-none">清除</a>
-                    {% endif %}
-                </label>
-                <div class="input-group input-group-sm">
-                    <input type="date" class="form-control form-control-sm" name="date_to" value="{{ date_to }}">
-                    <button type="submit" class="btn btn-primary"><i class="bi bi-funnel"></i></button>
+            <div class="row g-2 mx-0 align-items-end">
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1" for="dealMinFilter">成交额下限（USD）</label>
+                    <input type="number" step="0.01" class="form-control form-control-sm" id="dealMinFilter" name="deal_min" placeholder="最低金额" value="{{ deal_min }}">
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1" for="dealMaxFilter">成交额上限（USD）</label>
+                    <input type="number" step="0.01" class="form-control form-control-sm" id="dealMaxFilter" name="deal_max" placeholder="最高金额" value="{{ deal_max }}">
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1" for="customerDateFrom">创建开始日期</label>
+                    <input type="date" class="form-control form-control-sm" id="customerDateFrom" name="date_from" value="{{ date_from }}">
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="d-flex justify-content-between">
+                        <label class="form-label small mb-1" for="customerDateTo">创建结束日期</label>
+                        {% if search or sp_filter or customer_type or follow_filter or country_filter or department or deal_min or deal_max or date_from or date_to %}
+                        <a href="{{ url_for('customer_list', clear_filters=1) }}" class="text-danger small text-decoration-none">清除</a>
+                        {% endif %}
+                    </div>
+                    <div class="input-group input-group-sm">
+                        <input type="date" class="form-control form-control-sm" id="customerDateTo" name="date_to" value="{{ date_to }}">
+                        <button type="submit" class="btn btn-primary" aria-label="筛选"><i class="bi bi-funnel" aria-hidden="true"></i></button>
+                    </div>
                 </div>
             </div>
         </form>
@@ -97,7 +121,7 @@
                         <th>联系人</th>
                         <th>业务员</th>
                         <th class="text-end">
-                            <a href="{{ url_for('customer_list', search=search, sp=sp_filter, customer_type=customer_type, follow=follow_filter, deal_min=deal_min, deal_max=deal_max, date_from=date_from, date_to=date_to, sort='deal_desc' if sort != 'deal_desc' else 'deal_asc') }}" class="text-decoration-none text-dark">
+                            <a href="{{ url_for('customer_list', sort='deal_desc' if sort != 'deal_desc' else 'deal_asc', **filter_args) }}" class="text-decoration-none text-dark">
                                 累计成交额（USD）
                                 {% if sort == 'deal_desc' %}<i class="bi bi-caret-down-fill small"></i>
                                 {% elif sort == 'deal_asc' %}<i class="bi bi-caret-up-fill small"></i>
@@ -111,7 +135,7 @@
                 </thead>
                 <tbody>
                     {% for c in customers %}
-                    {% set list_return = url_for('customer_list', search=search, sp=sp_filter, customer_type=customer_type, follow=follow_filter, deal_min=deal_min, deal_max=deal_max, date_from=date_from, date_to=date_to, sort=sort, page=page, _anchor='customer-row-' ~ c.id) %}
+                    {% set list_return = url_for('customer_list', sort=sort, page=page, _anchor='customer-row-' ~ c.id, **filter_args) %}
                     <tr id="customer-row-{{ c.id }}">
                         <td style="max-width:210px;">
                             <a href="{{ url_for('customer_detail', id=c.id, return_to=list_return) }}" class="d-flex align-items-center gap-2 text-decoration-none" title="{{ c.name }}">
@@ -180,19 +204,19 @@
     <small class="text-muted">第 {{ page }} / {{ total_pages }}</small>
     <ul class="pagination pagination-sm mb-0">
         <li class="page-item {{ 'disabled' if page <= 1 else '' }}">
-            <a class="page-link" href="{{ url_for('customer_list', search=search, sp=sp_filter, customer_type=customer_type, follow=follow_filter, deal_min=deal_min, deal_max=deal_max, date_from=date_from, date_to=date_to, sort=sort, page=page-1) }}">&laquo; 上一页</a>
+            <a class="page-link" href="{{ url_for('customer_list', sort=sort, page=page-1, **filter_args) }}">&laquo; 上一页</a>
         </li>
         {% for p in range(1, total_pages + 1) %}
         {% if p == 1 or p == total_pages or (p >= page - 2 and p <= page + 2) %}
         <li class="page-item {{ 'active' if p == page else '' }}">
-            <a class="page-link" href="{{ url_for('customer_list', search=search, sp=sp_filter, customer_type=customer_type, follow=follow_filter, deal_min=deal_min, deal_max=deal_max, date_from=date_from, date_to=date_to, sort=sort, page=p) }}">{{ p }}</a>
+            <a class="page-link" href="{{ url_for('customer_list', sort=sort, page=p, **filter_args) }}">{{ p }}</a>
         </li>
         {% elif p == page - 3 or p == page + 3 %}
         <li class="page-item disabled"><span class="page-link">…</span></li>
         {% endif %}
         {% endfor %}
         <li class="page-item {{ 'disabled' if page >= total_pages else '' }}">
-            <a class="page-link" href="{{ url_for('customer_list', search=search, sp=sp_filter, customer_type=customer_type, follow=follow_filter, deal_min=deal_min, deal_max=deal_max, date_from=date_from, date_to=date_to, sort=sort, page=page+1) }}">下一页 &raquo;</a>
+            <a class="page-link" href="{{ url_for('customer_list', sort=sort, page=page+1, **filter_args) }}">下一页 &raquo;</a>
         </li>
     </ul>
 </nav>

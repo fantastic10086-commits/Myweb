@@ -1,0 +1,7 @@
+<label class="form-label small mb-1" for="departmentFilter">部门</label>
+<select class="form-select form-select-sm" id="departmentFilter" name="department">
+    <option value="">— 全部 —</option>
+    {% for option in departments %}
+    <option value="{{ option.id }}" {% if department and option.id == department.id %}selected{% endif %}>{{ option.name }}</option>
+    {% endfor %}
+</select>

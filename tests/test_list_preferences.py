@@ -22,7 +22,7 @@ class PreferenceTests(unittest.TestCase):
  def path(self,endpoint):
   with application.app.test_request_context():return fixture.application.url_for(endpoint)
  def test_all_lists_restore_and_clear(self):
-  cases={'customer_list':{'search':'synthetic'},'product_list':{'search':'synthetic','sort':'name','page':'2'},'pi_list':{'country':'Brazil'},'procurement_select':{'order_status':['pending','partial']},'packing_list_index':{'status':'draft'},'fees_report':{'profit_status':'incomplete_cost'},'sales_stats':{'sp':'Alice'},'audit_logs':{'entity_type':'payment','page':'2'},'finance_reconciliation':{'tab':'expense','month':'','status':'unpaid'}}
+  cases={'customer_list':{'search':'synthetic','country':'Brazil','department':'1'},'product_list':{'search':'synthetic','sort':'name','page':'2'},'pi_list':{'country':'Brazil','department':'1'},'procurement_select':{'order_status':['pending','partial']},'packing_list_index':{'status':'draft'},'fees_report':{'profit_status':'incomplete_cost'},'sales_stats':{'sp':'Alice'},'audit_logs':{'entity_type':'payment','page':'2'},'finance_reconciliation':{'tab':'expense','month':'','status':'unpaid'}}
   for endpoint,args in cases.items():
    with self.subTest(endpoint=endpoint):
     path=self.path(endpoint)

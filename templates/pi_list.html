@@ -56,6 +56,7 @@
     .pi-list-workflow-label { margin-top:.18rem; }
     .pi-list-workflow-status { margin-top:.12rem; }
     .pi-filter-grid { display:grid; grid-template-columns:minmax(140px,1fr) minmax(200px,1.45fr) minmax(130px,.9fr) minmax(130px,.9fr) auto; gap:.85rem; align-items:end; padding:1rem 1.1rem; }
+    .pi-filter-grid.has-department { grid-template-columns:minmax(0,1.05fr) minmax(0,1.35fr) repeat(3,minmax(0,.85fr)) auto; }
     .pi-filter-cell { min-width:0; }
     .pi-filter-cell .form-control, .pi-filter-cell .form-select { min-width:0; min-height:36px; }
     .pi-filter-actions { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
@@ -78,10 +79,11 @@
     .pi-filter-results strong { color:#495057; font-weight:600; }
     @media (max-width:1199.98px) {
         .pi-filter-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+        .pi-filter-grid.has-department { grid-template-columns:repeat(5,minmax(0,1fr)); }
         .pi-filter-actions { grid-column:1 / -1; justify-content:flex-end; }
     }
     @media (max-width:767.98px) {
-        .pi-filter-grid, .pi-advanced-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+        .pi-filter-grid, .pi-filter-grid.has-department, .pi-advanced-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
         .pi-stage-filter { align-items:flex-start; flex-direction:column; gap:.5rem; }
     }
     @media (max-width: 1399.98px) {

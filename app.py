@@ -2878,7 +2878,7 @@ def _customer_list_return_url():
     if target.scheme or target.netloc or target.path != fallback:
         return fallback
     query = urllib.parse.parse_qs(target.query)
-    keys = ('search', 'sort', 'sp', 'deal_min', 'deal_max', 'date_from', 'date_to', 'customer_type', 'follow', 'page')
+    keys = sorted(LIST_FILTERS['customer_list'])
     values = {key: query[key][-1] for key in keys if key in query}
     anchor = target.fragment if re.fullmatch(r'customer-row-[0-9]+', target.fragment) else None
     return url_for('customer_list', _anchor=anchor, **values)
@@ -2930,12 +2930,26 @@ def _follow_up_default_days(customer, status='needs_followup'):
 def _customer_type_label(customer):
     return customer.customer_type_label
 
+
+def _filter_list_department(query, salesperson):
+    if not is_admin():
+        return query, [], None
+    today = department_today()
+    departments = department_choices(True, None, today)
+    department_id = request.args.get('department', type=int)
+    department = next((item for item in departments if item.id == department_id), None)
+    if department is not None:
+        query = query.filter(salesperson.in_(department_salespeople(department.id, today)))
+    return query, departments, department
+
+
 @app.route('/customers')
 @login_required
 def customer_list():
     search = request.args.get('search', '').strip()
     sort = request.args.get('sort', '').strip()
     sp_filter = request.args.get('sp', '').strip()
+    country_filter = normalize_country(request.args.get('country', ''))
     deal_min_str = request.args.get('deal_min', '').strip()
     deal_max_str = request.args.get('deal_max', '').strip()
     date_from = request.args.get('date_from', '').strip()
@@ -2946,6 +2960,14 @@ def customer_list():
     cumulative = func.coalesce(Customer.total_deal_usd, 0) + func.coalesce(Customer.historical_deal_usd, 0)
     customer_type_options = _customer_types_query().all()
     query = filter_by_user(Customer.query, Customer, 'salesperson')
+    country_values = {}
+    for (stored_country,) in query.with_entities(Customer.country).distinct():
+        country = normalize_country(stored_country)
+        if country:
+            country_values.setdefault(country, []).append(stored_country)
+    if country_filter:
+        query = query.filter(Customer.country.in_(country_values.get(country_filter, [])))
+    query, departments, department = _filter_list_department(query, Customer.salesperson)
     if search:
         query = query.filter(
             db.or_(
@@ -3022,6 +3044,8 @@ def customer_list():
     customers = query.limit(per_page).offset((page - 1) * per_page).all()
     return render_template('customers.html', customers=customers, search=search, sort=sort,
                            sp_filter=sp_filter, deal_min=deal_min_str, deal_max=deal_max_str,
+                           country_filter=country_filter, country_options=sorted(country_values),
+                           departments=departments, department=department,
                            date_from=date_from, date_to=date_to, page=page,
                            customer_type=customer_type, follow_filter=follow_filter, today=today,
                            customer_type_options=customer_type_options,
@@ -6653,6 +6677,7 @@ def pi_list():
     if stage:
         query = query.filter(record_conditions[stage])
 
+    query, departments, department = _filter_list_department(query, PI.salesperson)
     if salesperson_filter:
         query = query.filter(PI.salesperson == salesperson_filter)
     if date_from:
@@ -6773,7 +6798,7 @@ def pi_list():
                        for code in sorted({pi.currency or 'USD' for pi in pis})}
 
     resp = make_response(render_template('pi_list.html', payment_reference_filter=payment_reference_filter, tracking_no_filter=tracking_no_filter, customer_name_filter=customer_name_filter, pi_number_filter=pi_number_filter, country_filter=country_filter, country_options=country_options, pis=pis,
-                           salesperson_filter=salesperson_filter,
+                           salesperson_filter=salesperson_filter, departments=departments, department=department,
                            date_from=date_from, date_to=date_to,
                            dispatch_summaries=dispatch_summaries,
                            forwarder_filter=forwarder_filter, forwarder_filter_options=forwarder_filter_options,
