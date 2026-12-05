@@ -1,140 +1,194 @@
 {% extends "base.html" %}
-{% block title %}{% if editing %}编辑{% else %}新增{% endif %}客户{% endblock %}
+{% block title %}{{ '编辑客户' if editing else '新增客户' }}{% endblock %}
 
-{% block extra_scripts %}
-<script>
-document.addEventListener('paste', function(e) {
-    var items = e.clipboardData && e.clipboardData.items;
-    if (!items) return;
-    for (var i = 0; i < items.length; i++) {
-        if (items[i].type.indexOf('image') !== -1) {
-            e.preventDefault();
-            var blob = items[i].getAsFile();
-            var dt = new DataTransfer();
-            dt.items.add(blob);
-            document.getElementById('image').files = dt.files;
-            var preview = document.getElementById('img_preview');
-            if (preview) {
-                var reader = new FileReader();
-                reader.onload = function(ev) { preview.src = ev.target.result; preview.style.display = ''; };
-                reader.readAsDataURL(blob);
-            }
-            return;
-        }
-    }
-});
-</script>
-<script src="{{ url_for('static', filename='customer_contacts.js', v='20261205-profile') }}"></script>
+{% block extra_head %}
+<style>
+    .customer-form { --customer-actions-height: 5rem; }
+    .customer-form :is(input, textarea, select) { scroll-margin-bottom: var(--customer-actions-height); }
+    .customer-form-logo { width: 4.5rem; height: 4.5rem; }
+    .customer-form-logo img { width: 100%; height: 100%; object-fit: contain; }
+    .customer-form-actions { z-index: 2; }
+</style>
 {% endblock %}
 
 {% block content %}
 {% include 'countries.html' %}
-<div class="row mb-3">
-    <div class="col">
-        <h2><i class="bi bi-{% if editing %}pencil{% else %}person-plus{% endif %} me-2"></i>
-            {% if editing %}编辑客户{% else %}新增客户{% endif %}
-        </h2>
-        <a href="{{ return_to|default(url_for('customer_list'), true) }}" class="btn btn-sm btn-outline-secondary">
-            <i class="bi bi-arrow-left"></i> 返回客户列表
-        </a>
+{% set customer_list_url = return_to|default(url_for('customer_list'), true) %}
+<header class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+    <div class="overflow-hidden">
+        <h1 class="h3 mb-1">{{ '编辑客户' if editing else '新增客户' }}</h1>
+        {% if editing %}<div class="text-muted text-break">{{ customer.name }}</div>{% endif %}
     </div>
-</div>
+    <a href="{{ customer_list_url }}" class="btn btn-sm btn-outline-secondary">
+        <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>返回客户列表
+    </a>
+</header>
 
-<div class="card">
-    <div class="card-body">
-        <form method="post" enctype="multipart/form-data">
-            {% if editing %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
-            {% if editing %}<input type="hidden" name="version" value="{{ customer.version or 1 }}">{% endif %}
-            {% if editing %}<div class="alert alert-light border">历史成交额（USD）：${{ '%.2f'|format(customer.historical_deal_usd or 0) }} <a href="{{ url_for('customer_history_edit', id=customer.id, return_to=return_to) }}">录入 / 修改历史成交额</a></div>{% endif %}
-            <div class="row g-3">
-                <div class="col-md-6">
-                    <label for="name" class="form-label">客户名称 <span class="text-danger">*</span></label>
-                    <input type="text" class="form-control" id="name" name="name" required
-                           value="{{ customer.name if customer else '' }}" placeholder="公司或客户名称">
+<form method="post" enctype="multipart/form-data" id="customerFullForm" class="customer-form">
+    {% if editing %}
+    <input type="hidden" name="return_to" value="{{ return_to }}">
+    <input type="hidden" name="version" value="{{ customer.version or 1 }}">
+    {% endif %}
+    <div class="row g-3 align-items-start">
+        <div class="col-12 col-lg-8 d-grid gap-3">
+            <section class="card" aria-labelledby="customerBasicsTitle">
+                <div class="card-header"><h2 id="customerBasicsTitle" class="h5 mb-0">基本资料</h2></div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-sm-7">
+                            <label for="name" class="form-label">客户名称 <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="name" name="name" required
+                                   value="{{ customer.name if customer else '' }}" placeholder="公司或客户名称">
+                        </div>
+                        <div class="col-sm-5">
+                            <label for="country" class="form-label">国家 / 地区</label>
+                            <input type="text" class="form-control" id="country" name="country" list="country_list" autocomplete="off"
+                                   value="{{ customer.country if customer else '' }}" placeholder="可输入中文或英文">
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="address" class="form-label">地址</label>
+                            <textarea class="form-control" id="address" name="address" rows="3"
+                                      placeholder="完整地址">{{ customer.address if customer else '' }}</textarea>
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="notes" class="form-label">客户备注</label>
+                            <textarea class="form-control" id="notes" name="notes" rows="3">{{ customer.notes if customer else '' }}</textarea>
+                        </div>
+                    </div>
                 </div>
-                <div class="col-md-6">
-                    <label for="country" class="form-label">国家 / 地区</label>
-                    <input type="text" class="form-control" id="country" name="country" list="country_list" autocomplete="off"
-                           value="{{ customer.country if customer else '' }}" placeholder="可输入中文或英文……">
+            </section>
+
+            <section class="card" aria-labelledby="customerContactsTitle">
+                <div class="card-body">
+                    {% include '_customer_contacts_editor.html' %}
                 </div>
-                {% include '_customer_contacts_editor.html' %}
-                <div class="col-md-6">
-                    <label for="salesperson" class="form-label">业务员 <span class="text-danger">*</span></label>
-                    <select class="form-select" id="salesperson" name="salesperson" required>
-                        <option value="">— 请选择 —</option>
-                        {% for sp in all_salespersons %}
-                        <option value="{{ sp.name }}" {% if customer and customer.salesperson == sp.name %}selected{% endif %}>{{ sp.name }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="col-md-4">
-                    <label for="customer_type_id" class="form-label">客户类型</label>
-                    {% if is_admin %}
-                    <select class="form-select" id="customer_type_id" name="customer_type_id">
-                        {% set selected_type_id = customer.customer_type_option.id if customer and customer.customer_type_option else default_customer_type_id %}
-                        {% for item in customer_type_options %}
-                            {% if item.active or item.id == selected_type_id %}
-                            <option value="{{ item.id }}" {% if item.id == selected_type_id %}selected{% endif %}>{{ item.name }}{% if not item.active %}（已停用）{% endif %}</option>
+            </section>
+        </div>
+
+        <div class="col-12 col-lg-4 d-grid gap-3">
+            <section class="card" aria-labelledby="customerManagementTitle">
+                <div class="card-header"><h2 id="customerManagementTitle" class="h5 mb-0">客户管理</h2></div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-sm-6 col-lg-12">
+                            <label for="salesperson" class="form-label">业务员 <span class="text-danger">*</span></label>
+                            <select class="form-select" id="salesperson" name="salesperson" required>
+                                <option value="">— 请选择 —</option>
+                                {% for sp in all_salespersons %}
+                                <option value="{{ sp.name }}" {% if customer and customer.salesperson == sp.name %}selected{% endif %}>{{ sp.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-sm-6 col-lg-12">
+                            <label for="customer_type_id" class="form-label">客户类型</label>
+                            {% if is_admin %}
+                            <select class="form-select" id="customer_type_id" name="customer_type_id">
+                                {% set selected_type_id = customer.customer_type_option.id if customer and customer.customer_type_option else default_customer_type_id %}
+                                {% for item in customer_type_options %}
+                                    {% if item.active or item.id == selected_type_id %}
+                                    <option value="{{ item.id }}" {% if item.id == selected_type_id %}selected{% endif %}>{{ item.name }}{% if not item.active %}（已停用）{% endif %}</option>
+                                    {% endif %}
+                                {% endfor %}
+                            </select>
+                            <div class="form-text">潜在客户有成交后会自动归为成交客户。</div>
+                            {% else %}
+                            <input class="form-control" id="customer_type_id" value="{{ customer.customer_type_label if customer else default_customer_type_name }}" readonly>
+                            <div class="form-text">客户类型仅管理员可以修改。</div>
                             {% endif %}
-                        {% endfor %}
-                    </select>
-                    <small class="text-muted">类型定义、默认周期和停用状态由管理员维护。</small>
-                    {% else %}
-                    <input class="form-control" value="{{ customer.customer_type_label if customer else default_customer_type_name }}" readonly>
-                    <small class="text-muted">客户类型仅管理员可以修改。</small>
-                    {% endif %}
-                    <small class="text-muted d-block">潜在客户有历史或系统成交后自动归为成交客户；重点、无效及自定义类型保留。</small>
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="follow_up_status" class="form-label">跟进状态</label>
+                            <select class="form-select" id="follow_up_status" name="follow_up_status">
+                                <option value="needs_followup" {% if not customer or customer.follow_up_status == 'needs_followup' %}selected{% endif %}>需要跟进</option>
+                                <option value="waiting_reply" {% if customer and customer.follow_up_status == 'waiting_reply' %}selected{% endif %}>等待客户回复</option>
+                                <option value="paused" {% if customer and customer.follow_up_status == 'paused' %}selected{% endif %}>暂不跟进</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-6">
+                            <label for="next_follow_up_date" class="form-label">下次联系日期</label>
+                            <input type="date" class="form-control" id="next_follow_up_date" name="next_follow_up_date"
+                                   value="{{ customer.next_follow_up_date.isoformat() if customer and customer.next_follow_up_date else '' }}">
+                        </div>
+                    </div>
                 </div>
-                <div class="col-md-4">
-                    <label for="follow_up_status" class="form-label">跟进状态</label>
-                    <select class="form-select" id="follow_up_status" name="follow_up_status">
-                        <option value="needs_followup" {% if not customer or customer.follow_up_status == 'needs_followup' %}selected{% endif %}>需要跟进</option>
-                        <option value="waiting_reply" {% if customer and customer.follow_up_status == 'waiting_reply' %}selected{% endif %}>等待客户回复</option>
-                        <option value="paused" {% if customer and customer.follow_up_status == 'paused' %}selected{% endif %}>暂不跟进</option>
-                    </select>
+            </section>
+
+            <section class="card" aria-labelledby="customerLogoTitle">
+                <div class="card-header"><h2 id="customerLogoTitle" class="h5 mb-0">客户标志 / 图片</h2></div>
+                <div class="card-body d-flex align-items-center gap-3">
+                    {% set current_image = editing and customer.image %}
+                    <div class="customer-form-logo border rounded bg-light d-flex align-items-center justify-content-center flex-shrink-0">
+                        <i class="bi bi-image text-muted fs-5" id="customerLogoPlaceholder" aria-hidden="true" {% if current_image %}hidden{% endif %}></i>
+                        <img id="img_preview" alt="客户图片预览" {% if current_image %}src="{{ url_for('uploaded_file', filename=current_image) }}"{% else %}hidden{% endif %}>
+                    </div>
+                    <div class="flex-grow-1" style="min-width:0">
+                        <label for="image" class="visually-hidden">客户图片</label>
+                        <input type="file" class="form-control form-control-sm" id="image" name="image" accept="image/*" aria-describedby="customerImageHelp">
+                        <div class="form-text" id="customerImageHelp">也可直接粘贴图片。</div>
+                    </div>
                 </div>
-                <div class="col-md-4">
-                    <label for="next_follow_up_date" class="form-label">下次联系日期</label>
-                    <input type="date" class="form-control" id="next_follow_up_date" name="next_follow_up_date"
-                           value="{{ customer.next_follow_up_date.isoformat() if customer and customer.next_follow_up_date else '' }}">
-                    <small class="text-muted">新增跟进时会按客户类型自动建议日期。</small>
+            </section>
+
+            {% if editing %}
+            <section class="card" aria-labelledby="customerHistoryTitle">
+                <div class="card-header"><h2 id="customerHistoryTitle" class="h5 mb-0">历史成交额（USD）</h2></div>
+                <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <span class="fs-5 fw-semibold">${{ '{:,.2f}'.format(customer.historical_deal_usd or 0) }}</span>
+                    <a class="btn btn-sm btn-outline-primary" href="{{ url_for('customer_history_edit', id=customer.id, return_to=return_to) }}">录入 / 修改历史成交额</a>
                 </div>
-                <div class="col-md-6">
-                    <label for="image" class="form-label">客户标志 / 图片</label>
-                    <input type="file" class="form-control" id="image" name="image" accept="image/*">
-                    <small class="text-muted">点击选择，或使用 <strong>Ctrl+V</strong> 从剪贴板粘贴</small>
-                    <img id="img_preview" src="#" style="display:none;max-height:80px;max-width:200px;margin-top:4px;border-radius:4px;border:1px solid #ddd;">
-                    {% if editing and customer.image %}
-                    <small class="text-muted d-block mt-1">当前： <img src="{{ url_for('uploaded_file', filename=customer.image) }}" style="max-height:40px;vertical-align:middle;"></small>
-                    {% endif %}
-                </div>
-                <div class="col-md-6">
-                    <label for="address" class="form-label">地址</label>
-                    <textarea class="form-control" id="address" name="address" rows="2"
-                              placeholder="完整地址">{{ customer.address if customer else '' }}</textarea>
-                </div>
-                <div class="col-12">
-                    <label for="notes" class="form-label">备注</label>
-                    <textarea class="form-control" id="notes" name="notes" rows="2"
-                              placeholder="其他备注……">{{ customer.notes if customer else '' }}</textarea>
-                </div>
-            </div>
-            {% if editing and customer and customer.created_at %}
-            <div class="row mt-3">
-                <div class="col-12">
-                    <small class="text-muted">
-                        <i class="bi bi-clock"></i> 客户创建时间： {{ customer.created_at.strftime('%Y-%m-%d %H:%M') }}
-                    </small>
-                </div>
-            </div>
+            </section>
             {% endif %}
-            <div class="mt-4">
-                <button type="submit" class="btn btn-primary">
-                    <i class="bi bi-check-lg"></i> {% if editing %}更新{% else %}保存{% endif %}客户
-                </button>
-                <a href="{{ return_to|default(url_for('customer_list'), true) }}" class="btn btn-outline-secondary ms-2">取消</a>
-            </div>
-        </form>
+        </div>
     </div>
-</div>
+
+    <div class="customer-form-actions sticky-bottom card border mt-3 px-3 py-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            {% if editing and customer.created_at %}
+            <small class="text-muted">创建于 {{ customer.created_at.strftime('%Y-%m-%d %H:%M') }}</small>
+            {% endif %}
+            <div class="ms-auto d-flex gap-2">
+                <a href="{{ customer_list_url }}" class="btn btn-outline-secondary">取消</a>
+                <button type="submit" class="btn btn-primary">
+                    <i class="bi bi-check-lg me-1" aria-hidden="true"></i>{{ '更新客户' if editing else '保存客户' }}
+                </button>
+            </div>
+        </div>
+    </div>
+</form>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ url_for('static', filename='customer_contacts.js', v='20261205-form-layout') }}"></script>
+<script>
+(function() {
+    const imageInput = document.getElementById('image');
+    const preview = document.getElementById('img_preview');
+    const placeholder = document.getElementById('customerLogoPlaceholder');
+    const currentImage = preview.getAttribute('src');
+    let previewUrl;
+
+    function updatePreview() {
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        const file = imageInput.files[0];
+        previewUrl = file ? URL.createObjectURL(file) : null;
+        const source = previewUrl || currentImage;
+        if (source) preview.src = source;
+        else preview.removeAttribute('src');
+        preview.hidden = !source;
+        placeholder.hidden = Boolean(source);
+    }
+
+    imageInput.addEventListener('change', updatePreview);
+    document.addEventListener('paste', function(event) {
+        const item = Array.from(event.clipboardData?.items || []).find(item => item.type.startsWith('image/'));
+        const file = item?.getAsFile();
+        if (!file) return;
+        event.preventDefault();
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        imageInput.files = transfer.files;
+        updatePreview();
+    });
+})();
+</script>
 {% endblock %}

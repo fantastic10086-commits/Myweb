@@ -1,6 +1,13 @@
 <div class="col-12">
-    <div class="d-flex justify-content-between align-items-center">{% if not inline_contacts %}<h5 class="mb-0">联系人</h5>{% endif %}<button type="button" id="addContact" class="btn btn-sm btn-outline-primary">＋ 新增联系人</button></div>
+    <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center">
+        {% if not inline_contacts %}<h2 id="customerContactsTitle" class="h5 mb-0">联系人</h2>{% endif %}
+        <button type="button" id="addContact" class="btn btn-sm btn-outline-primary">＋ 新增联系人</button>
+    </div>
+    {% if inline_contacts %}
     <div class="form-text mb-2">至少填写一位联系人，姓名必填。可保存多位联系人，选择一位默认联系人。修改后新 PI 使用最新资料，历史 PI 保留原联系人快照。</div>
+    {% else %}
+    <div class="form-text mt-2 mb-3">至少填写一位联系人。新 PI 使用默认联系人，历史 PI 保留原联系人资料。</div>
+    {% endif %}
     <input type="hidden" name="contacts_json" id="contactsJson" {% if inline_contacts %}data-allow-empty="true"{% endif %} value="{{ request.form.get('contacts_json', (customer.contact_entries if customer else [])|tojson)|forceescape }}">
-    <div id="contactEditorRows"></div>
+    <div id="contactEditorRows"{% if not inline_contacts %} class="d-grid gap-3"{% endif %}></div>
 </div>
