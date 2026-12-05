@@ -135,6 +135,8 @@ class CustomerFollowUp(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     customer_id = db.Column(db.Integer, db.ForeignKey('customers.id'), nullable=False, index=True)
+    event_type = db.Column(db.String(32), nullable=True)
+    pi_id = db.Column(db.Integer, db.ForeignKey('pis.id', ondelete='SET NULL'), nullable=True)
     content = db.Column(db.Text, nullable=False)
     status = db.Column(db.String(20), nullable=False, default='needs_followup')
     contacted_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)

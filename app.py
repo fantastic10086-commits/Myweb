@@ -472,7 +472,8 @@ def _migrate_db():
         'packing_items': {'note': 'VARCHAR(500)'},
         'customs_documents': {},
         'customs_revisions': {},
-        'customer_follow_ups': {},
+        'customer_follow_ups': {'event_type': ('VARCHAR(32)', 'NULL'),
+                                'pi_id': ('INTEGER REFERENCES pis(id) ON DELETE SET NULL', 'NULL')},
         'customer_files': {'folder_id': ('INTEGER REFERENCES customer_folders(id)', 'NULL')},
         'users': {
             'account': ('VARCHAR(100)', "''"),
@@ -2823,6 +2824,34 @@ CUSTOMER_FOLLOW_UP_STATUSES = {
     'paused': '暂不跟进',
 }
 
+CUSTOMER_ACTIVITY_LABELS = {
+    'customer_reassigned': '转交客户',
+    'pi_created': '新建 PI',
+    'payment_recorded': 'PI 回款',
+    'procurement_confirmed': '采购完成',
+    'shipment_recorded': 'PI 发货',
+}
+
+
+def _record_customer_activity(customer_id, event_type, content, *, pi_id=None):
+    """Record an activity in the same transaction as the business action."""
+    db.session.add(CustomerFollowUp(
+        customer_id=customer_id, event_type=event_type, pi_id=pi_id,
+        content=content, created_by=get_current_user().username,
+    ))
+
+
+def _record_pi_shipment_activity(pi, shipping_date, tracking_no, *, batch_number=None):
+    description = '已发货' if batch_number is None else f'第 {batch_number} 批已发货'
+    if batch_number is not None and pi.shipping_completed:
+        description += '（整单已发货）'
+    details = [f'{pi.pi_number} {description}']
+    if shipping_date:
+        details.append(f'发货日期 {shipping_date:%Y-%m-%d}')
+    if tracking_no:
+        details.append(f'物流单号 {tracking_no}')
+    _record_customer_activity(pi.customer_id, 'shipment_recorded', ' · '.join(details), pi_id=pi.id)
+
 
 def _customer_types_query():
     return CustomerType.query.order_by(CustomerType.sort_order, CustomerType.id)
@@ -3637,7 +3666,15 @@ def customer_detail(id):
         ).distinct()
 
     pis = query.order_by(PI.created_at.desc()).all()
-    follow_ups = CustomerFollowUp.query.filter_by(customer_id=id).order_by(
+    follow_up_query = CustomerFollowUp.query.filter_by(customer_id=id)
+    if not is_admin():
+        accessible_pis = filter_by_user(PI.query, PI, 'salesperson').filter_by(customer_id=id).with_entities(PI.id)
+        follow_up_query = follow_up_query.filter(or_(
+            CustomerFollowUp.event_type.is_(None),
+            CustomerFollowUp.event_type == 'customer_reassigned',
+            CustomerFollowUp.pi_id.in_(accessible_pis.statement),
+        ))
+    follow_ups = follow_up_query.order_by(
         CustomerFollowUp.contacted_at.desc(), CustomerFollowUp.id.desc()
     ).all()
     suggested_days = _follow_up_default_days(customer, customer.follow_up_status)
@@ -3674,6 +3711,9 @@ def customer_detail(id):
                                           archived_pi_files=archived_pi_files,
                                           customer_file_count=len(active_files),
                                           follow_ups=follow_ups, suggested_date=suggested_date,
+                                          customer_activity_labels=CUSTOMER_ACTIVITY_LABELS,
+                                          follow_up_pi_ids={pi.id for pi in all_pis if can_access_pi(pi)},
+                                          activity_time_offset=timedelta(hours=8),
                                           customer_type_label=_customer_type_label(customer),
                                           today=date.today(),
                                           follow_up_defaults=follow_up_defaults,
@@ -4632,6 +4672,9 @@ def customer_reassign(id):
     count = PI.query.filter_by(customer_id=id).update({'salesperson': new_sp})
     _audit('reassign', 'customer', customer.id, f'将客户从 {old_sp or "未分配"} 转交给 {new_sp}', before=before,
            after=_snapshot(customer, ['name', 'salesperson', 'version']))
+    if old_sp != new_sp:
+        _record_customer_activity(customer.id, 'customer_reassigned',
+                                  f'{old_sp or "未分配"} → {new_sp} · 同步转交 {count} 份 PI')
     db.session.commit()
     old_label = old_sp or 'unassigned'
     flash(f'客户及其 {count} 份 PI 已从“{old_label}”转交给“{new_sp}”。', 'success')
@@ -6684,6 +6727,8 @@ def pi_create():
 
         _audit('create', 'pi', pi.id, f'新增 PI：{pi.pi_number}',
                after=_snapshot(pi, ['pi_number', 'customer_id', 'contact_snapshot', 'issue_date', 'salesperson', 'currency', 'exchange_rate', 'eur_usd_rate', 'eur_rmb_rate', 'currency_usd_rate', 'currency_rmb_rate', 'fx_reference_date', 'fx_source', 'company', 'total_amount', 'shipping_cost', 'shipping_note', 'shipping_note_en', 'customer_adjustments', 'payment_terms', 'price_terms', 'delivery_time', 'bank_info', 'bank_receiving_account_id', *BANK_SNAPSHOT_FIELDS, 'notes', 'version']))
+        _record_customer_activity(pi.customer_id, 'pi_created',
+                                  f'{pi.pi_number} 已创建 · 开单金额 {pi.currency} {pi.grand_total:,.2f}', pi_id=pi.id)
         db.session.commit()
         flash(f'PI {pi_number} 已创建并生成 PDF。', 'success')
         return redirect(url_for('pi_detail', id=pi.id))
@@ -7513,6 +7558,7 @@ def packing_list_save(pi_id):
 
     user = get_current_user()
     before = _packing_list_payload(pi, packing_list) if packing_list else {}
+    was_shipped = pi.shipping_completed
     try:
         if packing_list is None:
             packing_list = PackingList(
@@ -7620,6 +7666,8 @@ def packing_list_save(pi_id):
             f'{"完成" if action == "complete" else "保存"}装箱单：{pi.pi_number}',
             before=before, after=after,
         )
+        if pi.shipping_completed and not was_shipped:
+            _record_pi_shipment_activity(pi, pi.shipping_date, pi.shipping_tracking_no)
         db.session.commit()
     except StaleDataError:
         db.session.rollback()
@@ -8311,6 +8359,9 @@ def pi_toggle_paid(id):
                                          'receiving_account_name', 'receiving_account_currency',
                                          'attachment', 'created_at', 'performance_usd_rate', 'performance_date',
                                          'performance_reference_date', 'performance_source']))
+        _record_customer_activity(pi.customer_id, 'payment_recorded',
+                                  f'{pi.pi_number} · 实收 {pi_currency} {payment.amount:,.2f} · 到账日期 {received_on:%Y-%m-%d}',
+                                  pi_id=pi.id)
 
         db.session.commit()
     except Exception:
@@ -8874,6 +8925,8 @@ def pi_copy(id):
 
     _audit('create', 'pi', new_pi.id, f'复制 PI：{original.pi_number} → {new_pi.pi_number}',
            after=_snapshot(new_pi, ['pi_number', 'customer_id', 'salesperson', 'currency', 'total_amount', 'shipping_cost']))
+    _record_customer_activity(new_pi.customer_id, 'pi_created',
+                              f'{new_pi.pi_number} 由 {original.pi_number} 复制生成', pi_id=new_pi.id)
     db.session.commit()
     flash(f'已从 {original.pi_number} 复制生成 {pi_number}，现在可以编辑。', 'success')
     return redirect(url_for('pi_edit', id=new_pi.id))
@@ -10631,6 +10684,7 @@ def api_procurement_confirm(pi_id):
                 'error': f'采购单尚未完整，以下产品未采购足量：{names}',
                 'missing_items': gaps,
             }), 400
+        was_confirmed = pi.procurement_confirmed
         for procurement in pi.procurements:
             item = procurement.pi_item
             procurement.product_name_snapshot = item.display_name if item else ''
@@ -10643,6 +10697,9 @@ def api_procurement_confirm(pi_id):
         pi.procurement_confirmed = True
         pi.procurement_status = '采购完成'
         _audit('update', 'procurement', pi.id, '确认采购完成')
+        if not was_confirmed:
+            _record_customer_activity(pi.customer_id, 'procurement_confirmed',
+                                      f'{pi.pi_number} 的采购已确认完成', pi_id=pi.id)
     else:
         return jsonify({'success': False, 'error': '采购确认操作无效。'}), 400
     db.session.commit()
@@ -10948,6 +11005,8 @@ def api_pi_dispatch(pi_id):
             _audit('create', 'expense', expense.id, summary, after=expense.to_dict())
         _audit('update', 'pi', pi.id, ('确认整单发货完成' if pi.shipping_completed else '登记分批发货') if complete else ('确认无费用产生' if confirming_no_expenses else '保存报关/发货信息'),
                before=before, after=_snapshot(pi, fields))
+        if complete:
+            _record_pi_shipment_activity(pi, batch.shipping_date, batch.tracking_no, batch_number=batch.batch_no)
         db.session.commit()
         return jsonify(_shipping_record_payload(pi))
     except (ValueError, TypeError) as exc:
@@ -11054,6 +11113,7 @@ def api_pi_shipping_record(pi_id):
         before=before,
         after=_snapshot(pi, fields),
     )
+    _record_pi_shipment_activity(pi, parsed_shipping_date, tracking_no)
     try:
         db.session.commit()
     except StaleDataError:
@@ -11137,6 +11197,8 @@ def api_pi_shipping_complete(pi_id):
         f'订单进度：{previous} → {pi.procurement_status}',
         before=before, after=_snapshot(pi, fields),
     )
+    if completed and not before['shipping_completed']:
+        _record_pi_shipment_activity(pi, pi.shipping_date, pi.shipping_tracking_no)
     db.session.commit()
     return jsonify({'success': True, 'procurement_status': pi.effective_procurement_status,
                     'version': pi.version})
