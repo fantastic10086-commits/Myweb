@@ -59,6 +59,31 @@ class CustomerProfileEditTests(unittest.TestCase):
             event = AuditLog.query.filter_by(entity_type='customer', entity_id=self.customer_id, action='update').first()
             self.assertEqual(json.loads(event.after_json)['version'], version + 1)
 
+    def test_customer_list_shows_first_available_default_contact_method(self):
+        methods = {
+            'phone': '+1 202-555-0101', 'whatsapp': '+1 202-555-0102',
+            'email': 'person@example.test', 'wechat': 'example-wechat',
+        }
+        remaining = methods.copy()
+        for field in (*methods, None):
+            with self.subTest(field=field):
+                with fixture.application.app.app_context():
+                    customer = db.session.get(Customer, self.customer_id)
+                    customer.contacts = [
+                        {'name': 'Other Contact', 'phone': '+1 202-555-0199', 'is_default': False},
+                        {'name': 'Default Contact', 'is_default': True, **remaining},
+                    ]
+                    db.session.commit()
+                response = self.client.get('/customers')
+                self.assertEqual(response.status_code, 200)
+                row_start = f'id="customer-row-{self.customer_id}"'
+                row = response.get_data(as_text=True).split(row_start, 1)[1].split('</tr>', 1)[0]
+                self.assertIn('Default Contact', row)
+                self.assertNotIn('+1 202-555-0199', row)
+                for key, value in methods.items():
+                    self.assertEqual(value in row, key == field)
+                remaining.pop(field, None)
+
     def test_stale_and_invalid_posts_keep_the_saved_customer(self):
         with fixture.application.app.app_context():
             customer = db.session.get(Customer, self.customer_id)
