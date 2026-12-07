@@ -306,6 +306,60 @@ class SecuritySmokeTests(unittest.TestCase):
                     db.session.delete(pi)
                     db.session.commit()
 
+    def test_admin_can_replace_customs_template_for_subsequent_exports(self):
+        path = '/document-templates'
+        with application.app.app_context():
+            template = DocumentTemplate.query.filter_by(code='customs').one()
+            template_id = template.id
+            document = CustomsDocument(pi_id=self.alice_pi)
+            db.session.add(document)
+            db.session.commit()
+            document_id = document.id
+        source_url = f'{path}/{template_id}/source'
+        edit_url = f'{path}/{template_id}/edit'
+
+        try:
+            self.login('admin-test')
+            self.assertIn('报关资料模板', self.client.get(path).get_data(as_text=True))
+            source = self.client.get(source_url)
+            self.assertEqual(source.status_code, 200)
+            book = load_workbook(BytesIO(source.data))
+            book['报关单']['D11'] = '件数（箱）'
+            valid = BytesIO()
+            book.save(valid)
+            book.close()
+            with open(os.path.join(application.APP_ROOT, 'assets', 'packing_a4.xlsx'), 'rb') as file:
+                invalid = BytesIO(file.read())
+
+            def replace_template(upload, password):
+                upload.seek(0)
+                return self.client.post(edit_url, data={
+                    'csrf_token': self.token(path), 'current_password': password,
+                    'name': '报关资料 Excel', 'template_file': (upload, 'customs.xlsx'),
+                }, follow_redirects=True).get_data(as_text=True)
+
+            self.assertIn('四个工作表名称', replace_template(invalid, 'AdminPass123!'))
+            template_bytes = valid.getvalue()
+            self.assertNotIn('后续导出立即使用新版本', replace_template(BytesIO(template_bytes), 'wrong'))
+            self.assertEqual(self.client.get(source_url).data, source.data)
+            self.assertIn('后续导出立即使用新版本', replace_template(BytesIO(template_bytes), 'AdminPass123!'))
+            self.assertEqual(self.client.get(source_url).data, template_bytes)
+
+            self.client.get('/logout')
+            self.login('alice')
+            self.assertEqual(self.client.get(source_url).status_code, 403)
+            response = self.client.get(f'/pi/{self.alice_pi}/customs-documents.xlsx')
+            self.assertEqual(response.status_code, 200)
+            book = load_workbook(BytesIO(response.data), read_only=True)
+            self.assertEqual(book['报关单']['D11'].value, '件数（箱）')
+            self.assertIn('合同', book.sheetnames)
+            book.close()
+        finally:
+            with application.app.app_context():
+                db.session.get(DocumentTemplate, template_id).filename = ''
+                db.session.delete(db.session.get(CustomsDocument, document_id))
+                db.session.commit()
+
     def test_customs_merged_model_summary_limits_examples(self):
         group = {'product_models': ['A-1', 'B-2', 'C-3', 'D-4', 'A-1']}
         self.assertEqual(
@@ -447,6 +501,13 @@ class SecuritySmokeTests(unittest.TestCase):
             self.assertEqual(completed.status_code, 200)
             self.assertTrue(completed.json['data']['packing_completed'])
             self.assertEqual(completed.json['message'], '装箱单已完成。')
+            preview = self.client.get(packing_path).get_data(as_text=True)
+            self.assertIn('id="packingPreviewTotals"', preview)
+            for label, value in [('箱数', '2'), ('总净重', '3.00 kg'),
+                                 ('总毛重', '4.00 kg'), ('总体积', '0.0120 m³')]:
+                self.assertIn(f'{label} <strong>{value}</strong>', preview)
+            editor = self.client.get(f'/pi/{pi_id}/edit').get_data(as_text=True)
+            self.assertLess(editor.index(f'href="{customs_path}"'), editor.index('id="editOrderInformation"'))
             confirm_customs(0)
             check_workbook(draft=False, gross=2, height=30)
 

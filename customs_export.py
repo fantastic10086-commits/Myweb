@@ -14,6 +14,32 @@ NAVY = '1F4E78'
 CUSTOMS_TEMPLATE_PATH = (
     Path(__file__).resolve().parent / 'assets' / 'customs_declaration_template.xlsx'
 )
+CUSTOMS_TEMPLATE_CODE = 'customs'
+
+
+def validate_customs_template(path):
+    """Check the sheet layout that the customs exporter writes into."""
+    try:
+        uploaded = load_workbook(path)
+    except Exception as exc:
+        raise ValueError('无法读取报关模板，请选择有效的 .xlsx 文件。') from exc
+    try:
+        reference = load_workbook(CUSTOMS_TEMPLATE_PATH)
+        try:
+            if set(uploaded.sheetnames) != set(reference.sheetnames):
+                raise ValueError('请保留报关模板原有的四个工作表名称。')
+            first_detail_row = {'报关单': 17, '发票１': 16, '装箱单１': 16, '申报要素': 2}
+            for title, row in first_detail_row.items():
+                sheet, standard = uploaded[title], reference[title]
+                header_merges = {str(cell) for cell in sheet.merged_cells.ranges if cell.min_row < row}
+                standard_merges = {str(cell) for cell in standard.merged_cells.ranges if cell.min_row < row}
+                if (sheet.sheet_state != 'visible' or sheet.max_column < standard.max_column
+                        or sheet.max_row < row or header_merges != standard_merges):
+                    raise ValueError(f'「{title}」的表头结构已变化，请以源文件为基础调整样式。')
+        finally:
+            reference.close()
+    finally:
+        uploaded.close()
 
 
 def _text(value):
@@ -705,7 +731,7 @@ def _populate_contract(workbook, donor, snapshot):
     _setup_print(ws, 'E', footer_row + 2)
 
 
-def generate_customs_workbook(pi, document, data):
+def generate_customs_workbook(pi, document, data, template_path=CUSTOMS_TEMPLATE_PATH):
     """Fill the approved customs template without rebuilding its layout."""
     snapshot = data.get('_confirmed_snapshot') or build_customs_snapshot(pi, data)
     if not snapshot.get('company_name_cn'):
@@ -714,8 +740,8 @@ def generate_customs_workbook(pi, document, data):
             if 'Qisuo' in snapshot.get('company_name', '')
             else '常州市克利斯达国际贸易有限公司'
         )
-    workbook = load_workbook(CUSTOMS_TEMPLATE_PATH)
-    donor = load_workbook(CUSTOMS_TEMPLATE_PATH)
+    workbook = load_workbook(template_path)
+    donor = load_workbook(template_path)
     contract = workbook.copy_worksheet(workbook['发票１'])
     contract.title = '合同'
     contract._images = []

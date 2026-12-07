@@ -86,7 +86,10 @@ from packing_list_export import (
     generate_compact_packing_list_workbook,
     generate_packing_list_workbook,
 )
-from customs_export import build_customs_snapshot, customs_packing_boxes, generate_customs_workbook
+from customs_export import (
+    CUSTOMS_TEMPLATE_CODE, CUSTOMS_TEMPLATE_PATH, build_customs_snapshot,
+    customs_packing_boxes, generate_customs_workbook, validate_customs_template,
+)
 from customer_history import DEFAULT_CUTOFF, FIELDS as HISTORY_FIELDS, history_values, preview_workbook
 from customer_adjustments import has_international_freight
 
@@ -1389,6 +1392,16 @@ def _ensure_packing_templates(app_instance):
     db.session.commit()
 
 
+def _ensure_customs_template():
+    from sqlalchemy.dialects.sqlite import insert
+
+    db.session.execute(insert(DocumentTemplate).values(
+        code=CUSTOMS_TEMPLATE_CODE, name='报关资料 Excel',
+        template_type='customs', created_by='system',
+    ).on_conflict_do_nothing(index_elements=['code']))
+    db.session.commit()
+
+
 def _migrate_contact_snapshots():
     from sqlalchemy import text
     for row in db.session.execute(text("SELECT id, contact_person, email, phone FROM customers WHERE contacts IS NULL")).mappings().all():
@@ -1477,6 +1490,7 @@ def create_app():
         _ensure_qisuo_legacy_template(app)
         _ensure_trade_contract_template(app)
         _ensure_packing_templates(app)
+        _ensure_customs_template()
 
         # Seed default salespersons
         default_sp = [
@@ -7452,9 +7466,18 @@ def packing_list_detail(pi_id):
             or request.args.get('edit') == '1'
         )
     )
+    boxes = data['boxes']
+    preview_totals = {
+        'cartons': sum(box['carton_count'] for box in boxes),
+        **{
+            key: sum(box[key] * box['carton_count'] for box in boxes)
+            for key in ('net_weight', 'gross_weight', 'volume_cbm')
+        },
+    } if not edit_mode else None
     return render_template(
         'packing_list_edit.html', pi=pi, packing_list=packing_list,
         packing_batch=batch, packing_data=data, can_edit=edit_mode, return_to=return_to,
+        preview_totals=preview_totals,
     )
 
 
@@ -8043,8 +8066,10 @@ def customs_document_export(pi_id):
     packing_outdated = _customs_packing_outdated(pi, document, data)
     if packing_outdated:
         data.pop('_confirmed_snapshot', None)
+    template = DocumentTemplate.query.filter_by(code=CUSTOMS_TEMPLATE_CODE).first()
     try:
-        content = generate_customs_workbook(pi, document, data)
+        template_path = _template_file_path(template) if template else CUSTOMS_TEMPLATE_PATH
+        content = generate_customs_workbook(pi, document, data, template_path)
     except Exception:
         current_app.logger.exception('Customs workbook export failed')
         flash('生成报关资料失败，请联系管理员查看日志。', 'danger')
@@ -9512,6 +9537,8 @@ def _apply_form_to_pi(form, pi):
 
 
 def _template_file_path(template):
+    if template.code == CUSTOMS_TEMPLATE_CODE and not template.filename:
+        return CUSTOMS_TEMPLATE_PATH
     filename = os.path.basename(template.filename or '')
     if not filename or filename != (template.filename or ''):
         raise TemplateError('模板文件路径无效。')
@@ -9849,6 +9876,7 @@ def document_template_list():
     return render_template(
         'document_templates.html', templates=templates,
         packing_templates=packing_templates,
+        customs_template=DocumentTemplate.query.filter_by(code=CUSTOMS_TEMPLATE_CODE).first(),
         placeholder_groups=PLACEHOLDER_GROUPS,
     )
 
@@ -9960,7 +9988,7 @@ def document_template_edit(id):
     template = DocumentTemplate.query.get_or_404(id)
     if not _require_current_password():
         return redirect(url_for('document_template_list'))
-    if template.template_type not in {'xlsx', 'packing_a4', 'packing_compact'}:
+    if template.template_type not in {'xlsx', 'packing_a4', 'packing_compact', 'customs'}:
         flash('当前模板不是可编辑的 Excel 模板。', 'danger')
         return redirect(url_for('document_template_list'))
 
@@ -9983,11 +10011,13 @@ def document_template_edit(id):
             upload.save(new_path)
             if template.template_type == 'xlsx':
                 validate_template(new_path)
+            elif template.template_type == 'customs':
+                validate_customs_template(new_path)
             else:
                 _validate_packing_template(
                     new_path, template.template_type == 'packing_compact'
                 )
-        except (TemplateError, OSError) as exc:
+        except (ValueError, OSError) as exc:
             if new_path and os.path.exists(new_path):
                 os.remove(new_path)
             flash(str(exc), 'danger')
@@ -10019,6 +10049,9 @@ def document_template_toggle(id):
     template = DocumentTemplate.query.get_or_404(id)
     if not _require_current_password():
         return redirect(url_for('document_template_list'))
+    if template.code == CUSTOMS_TEMPLATE_CODE:
+        flash('报关模板始终启用，可在编辑中替换源文件。', 'warning')
+        return redirect(url_for('document_template_list'))
     if template.code == 'system-default' and template.active:
         flash('系统默认模板必须保持启用，作为导出备用。', 'warning')
         return redirect(url_for('document_template_list'))
@@ -10039,6 +10072,9 @@ def document_template_toggle(id):
 def document_template_default(id):
     template = DocumentTemplate.query.get_or_404(id)
     if not _require_current_password():
+        return redirect(url_for('document_template_list'))
+    if template.code == CUSTOMS_TEMPLATE_CODE:
+        flash('报关模板用于报关资料导出。', 'warning')
         return redirect(url_for('document_template_list'))
     if not template.active:
         flash('请先启用该模板，再设为默认。', 'warning')
@@ -10062,6 +10098,9 @@ def document_template_delete(id):
         return redirect(url_for('document_template_list'))
     if template.code == 'system-default':
         flash('系统默认模板不能删除。', 'warning')
+        return redirect(url_for('document_template_list'))
+    if template.code == CUSTOMS_TEMPLATE_CODE:
+        flash('报关模板可替换，不能删除。', 'warning')
         return redirect(url_for('document_template_list'))
     if request.form.get('confirm_value', '').strip() != template.name:
         flash('输入内容与模板名称不一致，未执行删除。', 'danger')
@@ -10090,10 +10129,11 @@ def document_template_delete(id):
 @admin_required
 def document_template_source(id):
     template = DocumentTemplate.query.get_or_404(id)
-    if template.template_type not in {'xlsx', 'packing_a4', 'packing_compact'}:
+    if template.template_type not in {'xlsx', 'packing_a4', 'packing_compact', 'customs'}:
         abort(404)
     path = _template_file_path(template)
-    return send_file(path, as_attachment=True, download_name=f'{secure_filename(template.name) or "pi-template"}.xlsx')
+    fallback = 'customs-template' if template.code == CUSTOMS_TEMPLATE_CODE else 'pi-template'
+    return send_file(path, as_attachment=True, download_name=f'{secure_filename(template.name) or fallback}.xlsx')
 
 
 @app.route('/document-templates/example')

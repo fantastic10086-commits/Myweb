@@ -148,6 +148,15 @@
             {% if batch.status == 'shipped' %}· 已发货{% elif batch.is_completed %}· 已完成{% else %}· 草稿{% endif %}
         </a>
         {% endfor %}
+        {% if preview_totals and packing_batch %}
+        <div id="packingPreviewTotals" class="d-flex flex-wrap align-items-center gap-2 column-gap-md-3 px-2 py-1 small bg-light border rounded" role="group" aria-label="本批装箱汇总">
+            <span class="text-muted">本批汇总</span>
+            <span class="text-nowrap">箱数 <strong>{{ preview_totals.cartons }}</strong></span>
+            <span class="text-nowrap">总净重 <strong>{{ '%.2f'|format(preview_totals.net_weight) }} kg</strong></span>
+            <span class="text-nowrap">总毛重 <strong>{{ '%.2f'|format(preview_totals.gross_weight) }} kg</strong></span>
+            <span class="text-nowrap">总体积 <strong>{{ '%.4f'|format(preview_totals.volume_cbm) }} m³</strong></span>
+        </div>
+        {% endif %}
         {% if (pi.received_amount or 0) > 0 %}
         <form method="post" action="{{ url_for('packing_batch_create', pi_id=pi.id, return_to=return_to) }}" class="ms-auto">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

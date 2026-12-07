@@ -5,7 +5,7 @@
 <div class="row mb-3 align-items-center">
     <div class="col-md-8">
         <h2><i class="bi bi-file-earmark-text me-2"></i>单据模板</h2>
-        <p class="text-muted mb-0">统一查看和维护 PI、装箱单 Excel 母版；PDF 与 Excel 使用同一版式。</p>
+        <p class="text-muted mb-0">统一查看和维护 PI、装箱单及报关资料的 Excel 模板。</p>
     </div>
     <div class="col-md-4 text-md-end mt-2 mt-md-0">
         <a class="btn btn-outline-primary" href="{{ url_for('document_filename_rules') }}"><i class="bi bi-input-cursor-text me-1" aria-hidden="true"></i>导出文件名</a>
@@ -128,6 +128,24 @@
     </div>
 </div>
 
+{% if customs_template %}
+<div class="card mb-4" id="customsDocumentTemplate">
+    <div class="card-header">
+        <strong><i class="bi bi-file-earmark-spreadsheet me-1"></i>报关资料模板</strong>
+    </div>
+    <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <strong>{{ customs_template.name }}</strong>
+            <div class="small text-muted mt-1">用于「制作报关资料」的 Excel 导出。</div>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-sm btn-outline-success" href="{{ url_for('document_template_source', id=customs_template.id) }}"><i class="bi bi-download"></i> 源文件</a>
+            <button class="btn btn-sm btn-outline-warning" type="button" data-bs-toggle="modal" data-bs-target="#editCustomsTemplate{{ customs_template.id }}"><i class="bi bi-pencil-square"></i> 编辑</button>
+        </div>
+    </div>
+</div>
+{% endif %}
+
 {% for template in templates if template.template_type == 'xlsx' %}
 <div class="modal fade" id="editTemplate{{ template.id }}" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -171,8 +189,9 @@
 </div>
 {% endfor %}
 
-{% for template in packing_templates %}
-<div class="modal fade" id="editPackingTemplate{{ template.id }}" tabindex="-1" aria-hidden="true">
+{% for template in packing_templates + ([customs_template] if customs_template else []) %}
+{% set is_customs = template.template_type == 'customs' %}
+<div class="modal fade" id="{{ 'editCustomsTemplate' if is_customs else 'editPackingTemplate' }}{{ template.id }}" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <form method="post" action="{{ url_for('document_template_edit', id=template.id) }}" enctype="multipart/form-data">
@@ -181,13 +200,17 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
+                    {% if is_customs %}
+                    <div class="alert alert-info small">请在下载的源文件上调整样式，保留原有工作表名称和表头结构。导出时，合同工作表会根据发票版式生成。</div>
+                    {% else %}
                     <div class="alert alert-info small">先下载源文件，在 Excel 中调整标题、字体、颜色、边框、列宽和打印版式，再上传替换。系统会继续填入实时装箱数据。</div>
+                    {% endif %}
                     <input type="hidden" name="name" value="{{ template.name }}">
-                    <input type="hidden" name="notes" value="{{ template.notes }}">
+                    <input type="hidden" name="notes" value="{{ template.notes or '' }}">
                     <div class="mb-3">
                         <label class="form-label">替换 Excel 源文件 <span class="text-danger">*</span></label>
                         <input type="file" class="form-control" name="template_file" accept=".xlsx" required>
-                        <div class="form-text">替换后，后续 Excel 和 PDF 导出都会使用新母版。</div>
+                        <div class="form-text">{{ '后续报关资料 Excel 导出会使用新模板。' if is_customs else '替换后，后续 Excel 和 PDF 导出都会使用新母版。' }}</div>
                     </div>
                     <div class="mb-0">
                         <label class="form-label">当前管理员密码 <span class="text-danger">*</span></label>
