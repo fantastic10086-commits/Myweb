@@ -808,7 +808,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div class="d-flex align-items-center flex-wrap gap-2">
                 <a href="{{ url_for('procurement_select') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> 返回</a>
-                <a href="{{ url_for('pi_detail', id=pi.id) }}" class="badge bg-primary text-decoration-none fs-6" title="查看原始 PI">{{ pi.pi_number }} <i class="bi bi-box-arrow-up-right small"></i></a>
+                <a href="{{ url_for('pi_detail', id=pi.id) }}" target="_blank" rel="noopener" class="badge bg-primary text-decoration-none fs-6" title="查看原始 PI">{{ pi.pi_number }} <i class="bi bi-box-arrow-up-right small"></i></a>
                 <strong>{{ pi.customer.name if pi.customer else '—' }}</strong>
                 <span class="text-muted">{{ pi.issue_date }}</span>
                 {% if pi.customer and pi.customer.country %}<span class="text-muted">{{ pi.customer.country }}</span>{% endif %}

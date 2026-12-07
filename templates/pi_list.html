@@ -98,7 +98,7 @@
         <h2><i class="bi bi-files me-2"></i>形式发票</h2>
     </div>
     <div class="col-md-6 text-md-end">
-        <a href="{{ url_for('pi_create') }}" class="btn btn-info">
+        <a href="{{ url_for('pi_create') }}" target="_blank" rel="noopener" class="btn btn-info">
             <i class="bi bi-file-earmark-plus"></i> 新建 PI
         </a>
     </div>
@@ -143,7 +143,7 @@
                     {% for pi in pis %}
                     <tr id="pi-row-{{ pi.id }}">
                         <td>
-                            <a href="{{ url_for('pi_edit', id=pi.id) }}" class="text-decoration-none fw-bold"
+                            <a href="{{ url_for('pi_edit', id=pi.id) }}" target="_blank" rel="noopener" class="text-decoration-none fw-bold"
                                title="编辑 {{ pi.pi_number }}">{{ pi.pi_number }}</a>
                         </td>
                         <td>
@@ -203,7 +203,7 @@
                         </td>
                         <td class="text-end pi-list-actions">
                             <button type="button" class="btn btn-sm btn-outline-primary" onclick="previewPI({{ pi.id }})">查看</button>
-                            <a href="{{ url_for('pi_edit', id=pi.id) }}" class="btn btn-sm btn-outline-warning">编辑</a>
+                            <a href="{{ url_for('pi_edit', id=pi.id) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-warning">编辑</a>
                             <div class="btn-group">
                                 <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle"
                                         data-bs-toggle="dropdown" data-bs-boundary="viewport" aria-expanded="false">
@@ -261,7 +261,7 @@
         <div class="text-center py-5 text-muted">
             <i class="bi bi-inbox display-3"></i>
             <p class="mt-2">暂无 PI。</p>
-            <a href="{{ url_for('pi_create') }}" class="btn btn-primary">
+            <a href="{{ url_for('pi_create') }}" target="_blank" rel="noopener" class="btn btn-primary">
                 <i class="bi bi-plus-circle"></i> 创建第一份 PI
             </a>
         </div>

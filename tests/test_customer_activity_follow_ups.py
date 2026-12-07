@@ -108,7 +108,10 @@ class CustomerActivityTests(unittest.TestCase):
         self.assertIn('实收 USD 10.00', html)
         self.assertIn('第 1 批已发货（整单已发货）', html)
         self.assertIn('物流单号 TEST-TRACK-1', html)
-        self.assertIn(f'href="/pi/{pi_id}" class="small d-inline-block mt-1">查看 PI</a>', html)
+        self.assertIn(
+            f'href="/pi/{pi_id}" target="_blank" rel="noopener" '
+            'class="small d-inline-block mt-1">查看 PI</a>', html,
+        )
         with application.app.app_context():
             customer = db.session.get(Customer, self.customer_id)
             self.assertEqual(customer.follow_up_status, 'waiting_reply')

@@ -80,7 +80,7 @@
         </a>
     </div>
     <div class="col-md-4">
-        <a href="{{ url_for('pi_create') }}" class="btn btn-outline-info w-100 py-3">
+        <a href="{{ url_for('pi_create') }}" target="_blank" rel="noopener" class="btn btn-outline-info w-100 py-3">
             <i class="bi bi-file-earmark-plus me-2"></i>新建 PI
         </a>
     </div>
@@ -121,7 +121,7 @@
                             <td class="text-end fw-bold"><span translate="no" class="notranslate">{{ currency_symbol(pi.currency) }}{{ '%.2f'|format(pi.grand_total) }}</span></td>
                             <td class="text-end">
                                 <button type="button" class="btn btn-sm btn-outline-primary" onclick="previewPI({{ pi.id }})">查看</button>
-                                <a href="{{ url_for('pi_edit', id=pi.id) }}" class="btn btn-sm btn-outline-warning">编辑</a>
+                                <a href="{{ url_for('pi_edit', id=pi.id) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-warning">编辑</a>
                             </td>
                         </tr>
                         {% endfor %}
@@ -130,7 +130,7 @@
                 {% else %}
                 <div class="text-center py-5 text-muted">
                     <i class="bi bi-inbox display-3"></i>
-                    <p class="mt-2">暂无 PI。<a href="{{ url_for('pi_create') }}">创建第一份 PI</a>。</p>
+                    <p class="mt-2">暂无 PI。<a href="{{ url_for('pi_create') }}" target="_blank" rel="noopener">创建第一份 PI</a>。</p>
                 </div>
                 {% endif %}
             </div>

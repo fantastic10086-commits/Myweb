@@ -55,7 +55,7 @@
     </div>
     <div class="col-md-6 d-flex flex-wrap gap-2 justify-content-md-end mt-2 mt-md-0">
         <a href="{{ url_for('customer_edit', id=customer.id, return_to=return_to) }}" class="btn btn-outline-primary">完整客户信息</a>
-        <a href="{{ url_for('pi_create', customer_id=customer.id) }}" class="btn btn-info text-break">
+        <a href="{{ url_for('pi_create', customer_id=customer.id) }}" target="_blank" rel="noopener" class="btn btn-info text-break">
             <i class="bi bi-file-earmark-plus"></i> 为 <span id="customerPiName">{{ customer.name }}</span> 新建 PI
         </a>
         <a href="{{ return_to|default(url_for('customer_list'), true) }}" class="btn btn-outline-secondary">
@@ -128,7 +128,7 @@
                     </div>
                     <div class="mt-1 text-break">{{ item.content }}</div>
                     {% if item.pi_id in follow_up_pi_ids %}
-                    <a href="{{ url_for('pi_detail', id=item.pi_id) }}" class="small d-inline-block mt-1">查看 PI</a>
+                    <a href="{{ url_for('pi_detail', id=item.pi_id) }}" target="_blank" rel="noopener" class="small d-inline-block mt-1">查看 PI</a>
                     {% endif %}
                     {% else %}
                     <div class="d-flex justify-content-between gap-3"><strong>{{ item.contacted_at.strftime('%Y-%m-%d') }}</strong><small class="text-muted">{{ item.created_by }}</small></div>
@@ -227,7 +227,7 @@
                 <div class="text-center py-5 text-muted">
                     <i class="bi bi-inbox display-3"></i>
                     <p class="mt-2">该客户暂无 PI。</p>
-                    <a href="{{ url_for('pi_create', customer_id=customer.id) }}" class="btn btn-info">
+                    <a href="{{ url_for('pi_create', customer_id=customer.id) }}" target="_blank" rel="noopener" class="btn btn-info">
                         <i class="bi bi-plus-circle"></i> 创建第一份 PI
                     </a>
                 </div>
@@ -248,7 +248,7 @@
                             <td class="text-end fw-bold">{{ item.quantity }}</td>
                             <td class="text-end">{{ item.order_count }}</td>
                             <td class="text-end">{{ currency_symbol(item.latest_currency) }}{{ '%.3f'|format(item.latest_unit_price) }}</td>
-                            <td><a href="{{ url_for('pi_detail', id=item.latest_pi_id) }}" class="text-decoration-none">{{ item.latest_date.strftime('%Y-%m-%d') if item.latest_date else '-' }}<small class="d-block">{{ item.latest_pi_number }}</small></a></td>
+                            <td><a href="{{ url_for('pi_detail', id=item.latest_pi_id) }}" target="_blank" rel="noopener" class="text-decoration-none">{{ item.latest_date.strftime('%Y-%m-%d') if item.latest_date else '-' }}<small class="d-block">{{ item.latest_pi_number }}</small></a></td>
                         </tr>{% endfor %}</tbody>
                     </table>
                 </div>

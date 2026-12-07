@@ -192,7 +192,7 @@
                         <td class="text-end text-nowrap">
                             <a href="{{ url_for('customer_edit', id=c.id, return_to=list_return) }}" class="btn btn-sm btn-outline-warning"><i class="bi bi-pencil"></i> 编辑</a>
                             <a href="{{ url_for('customer_detail', id=c.id, return_to=list_return) }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-eye"></i> 详情</a>
-                            <a href="{{ url_for('pi_create', customer_id=c.id) }}" class="btn btn-sm btn-outline-info"><i class="bi bi-file-earmark-plus"></i> 新建 PI</a>
+                            <a href="{{ url_for('pi_create', customer_id=c.id) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-info"><i class="bi bi-file-earmark-plus"></i> 新建 PI</a>
                             <div class="dropdown d-inline-block">
                                 <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-boundary="viewport" aria-expanded="false">更多</button>
                                 <ul class="dropdown-menu dropdown-menu-end">
