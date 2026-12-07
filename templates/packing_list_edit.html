@@ -87,7 +87,8 @@
         <div class="d-flex align-items-center gap-2 flex-wrap">
             <a href="{{ return_to or url_for('packing_list_index') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> {{ '返回 PI 列表' if return_to else '返回' }}</a>
             <h2 class="mb-0"><i class="bi bi-box-seam me-2"></i>装箱单</h2>
-            {% if packing_batch and packing_batch.status == 'shipped' %}<span class="badge bg-primary">本批已发货</span>
+            {% if packing_list and packing_list.is_completed %}<span class="badge bg-success">装箱单已完成</span>
+            {% elif packing_batch and packing_batch.status == 'shipped' %}<span class="badge bg-primary">本批已发货</span>
             {% elif packing_batch and packing_batch.is_completed %}<span class="badge bg-success">本批已完成</span>
             {% elif packing_list %}<span class="badge bg-warning text-dark">本批草稿</span>
             {% else %}<span class="badge bg-secondary">未创建</span>{% endif %}
@@ -272,10 +273,10 @@
 
 <div class="card packing-sticky-actions">
     <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
-        <span class="text-muted small">每个批次可装部分数量；各批次累计数量不能超过 PI 数量。</span>
+        <span class="text-muted small">完成时须填写每箱的净重、毛重和尺寸。</span>
         <div class="d-flex gap-2">
             <button type="button" class="btn btn-outline-primary packing-save" data-action="draft"><i class="bi bi-save"></i> 保存草稿</button>
-            <button type="button" class="btn btn-success packing-save" data-action="complete"><i class="bi bi-check-lg"></i> 完成第 {{ packing_data.batch_no }} 批</button>
+            <button type="button" class="btn btn-success packing-save" data-action="complete"><i class="bi bi-check-lg"></i> <span id="packingCompleteLabel">完成第 {{ packing_data.batch_no }} 批</span></button>
         </div>
     </div>
 </div>
@@ -571,6 +572,18 @@
         return packed;
     }
 
+    function allProductsPacked(packed = packedQuantities()) {
+        return products.length > 0 && products.every(product =>
+            integerValue(product.other_batch_quantity) + (packed[Number(product.id)] || 0) === integerValue(product.order_quantity)
+        );
+    }
+
+    function completesPackingList(packed) {
+        return allProductsPacked(packed) && data.batches.every(batch =>
+            batch.id === data.batch_id || batch.status === 'completed' || batch.status === 'shipped'
+        );
+    }
+
     function boxItemCountPerCarton(box) {
         return (box.items || []).reduce((total, item) => total + integerValue(item.quantity), 0);
     }
@@ -590,6 +603,13 @@
         labelEl.className = 'form-label'; labelEl.textContent = label;
         const input = document.createElement('input');
         input.type = type; input.className = 'form-control form-control-sm'; input.value = value ?? '';
+        input.id = `packing-box-${boxIndex}-${key}`;
+        labelEl.htmlFor = input.id;
+        if (options.required) {
+            labelEl.textContent += ' *';
+            input.required = true;
+            if (!numberValue(value)) input.value = '';
+        }
         if (type === 'number') { input.min = String(options.min ?? 0); input.step = options.step || '0.01'; }
         input.addEventListener('input', () => {
             boxes[boxIndex][key] = input.value;
@@ -615,6 +635,8 @@
 
     function renderOverview() {
         const packed = packedQuantities();
+        document.getElementById('packingCompleteLabel').textContent = completesPackingList(packed)
+            ? '完成装箱单' : `完成第 ${data.batch_no} 批`;
         const totalRequired = products.reduce((total, product) => total + integerValue(product.order_quantity), 0);
         const totalPacked = products.reduce((total, product) => total + integerValue(product.other_batch_quantity) + (packed[Number(product.id)] || 0), 0);
         const hasOverpacked = products.some(product => (packed[Number(product.id)] || 0) > integerValue(product.quantity));
@@ -679,6 +701,9 @@
     function finishBoxAndCreateNext(boxIndex) {
         const box = boxes[boxIndex];
         if (!box || !box.items.length) return showAlert('当前箱子还没有产品，不能完成。', 'warning');
+        const error = validateMeasurements(box, true);
+        if (error) return showAlert(error, 'warning');
+        if (allProductsPacked()) return save('complete');
         if (physicalBoxCount() >= 200) return showAlert('一个发货批次最多包含 200 个实际箱子。', 'warning');
         boxes.push(emptyBox());
         normalizeBoxNumbers();
@@ -923,11 +948,11 @@
             const measureFields = document.createElement('div'); measureFields.className='row g-2 mb-2 packing-measure-fields';
             measureFields.append(
                 field('相同箱数','number',box.carton_count,'carton_count',boxIndex,{className:'col',step:'1',min:1}),
-                field('净重 N.W.（kg）','number',box.net_weight,'net_weight',boxIndex,{className:'col'}),
-                field('毛重 G.W.（kg）','number',box.gross_weight,'gross_weight',boxIndex,{className:'col'}),
-                field('长（cm）','number',box.length_cm,'length_cm',boxIndex,{className:'col'}),
-                field('宽（cm）','number',box.width_cm,'width_cm',boxIndex,{className:'col'}),
-                field('高（cm）','number',box.height_cm,'height_cm',boxIndex,{className:'col'})
+                field('净重 N.W.（kg）','number',box.net_weight,'net_weight',boxIndex,measurementOptions),
+                field('毛重 G.W.（kg）','number',box.gross_weight,'gross_weight',boxIndex,measurementOptions),
+                field('长（cm）','number',box.length_cm,'length_cm',boxIndex,measurementOptions),
+                field('宽（cm）','number',box.width_cm,'width_cm',boxIndex,measurementOptions),
+                field('高（cm）','number',box.height_cm,'height_cm',boxIndex,measurementOptions)
             );
             const cartonHint = document.createElement('div'); cartonHint.className='small text-muted mb-2'; cartonHint.textContent='相同箱数用于产品、重量、尺寸、唛头和备注完全一致的箱子；下方数量为每箱数量。';
             const noteFields = document.createElement('div'); noteFields.className='row g-2 mb-2';
@@ -977,6 +1002,19 @@
         if (shouldScroll) alertBox.scrollIntoView({behavior:'smooth',block:'center'});
     }
 
+    const measurementOptions = {className:'col', required:true, min:0.000001, step:'any'};
+
+    function validateMeasurements(box, completing) {
+        const net = numberValue(box.net_weight);
+        const gross = numberValue(box.gross_weight);
+        const label = `箱号 ${boxNumberLabel(box)}`;
+        if (completing && ![net, gross, numberValue(box.length_cm), numberValue(box.width_cm), numberValue(box.height_cm)].every(value => value > 0)) {
+            return `请填写${label}的净重、毛重、长、宽和高，且均须大于 0。`;
+        }
+        if (gross > 0 && gross < net) return `${label}的毛重不能小于净重。`;
+        return null;
+    }
+
     function validateBeforeSave(action) {
         if (!document.getElementById('packingDate').value) return '请填写装箱日期。';
         if (!boxes.length) return '请至少添加一个箱子。';
@@ -986,7 +1024,8 @@
             const box = boxes[boxIndex];
             const boxLabel = `箱号 ${boxNumberLabel(box)}`;
             if (integerValue(box.carton_count) <= 0) return `${boxLabel}的相同箱数必须是大于 0 的整数。`;
-            if (numberValue(box.gross_weight) < numberValue(box.net_weight)) return `${boxLabel}的毛重不能小于净重。`;
+            const measurementError = validateMeasurements(box, action === 'complete');
+            if (measurementError) return measurementError;
             if (action === 'complete' && !box.items.length) return `${boxLabel}还没有产品，请先加入产品或删除空箱。`;
             const usedProducts = new Set();
             for (const item of box.items) {
@@ -1009,7 +1048,9 @@
     async function save(action) {
         const validationError = validateBeforeSave(action);
         if (validationError) return showAlert(validationError, 'warning');
-        if (action === 'complete' && !confirm('确认本批次的产品、数量和箱数均已核对吗？')) return;
+        if (action === 'complete' && !confirm(completesPackingList()
+            ? '确认整单的产品、数量和箱数均已核对，完成装箱单吗？'
+            : '确认本批次的产品、数量和箱数均已核对吗？')) return;
         const buttons=[...document.querySelectorAll('.packing-save')]; buttons.forEach(button=>button.disabled=true);
         alertBox.classList.add('d-none');
         try {
@@ -1017,6 +1058,8 @@
             const result=await response.json();
             if(!response.ok || !result.success) throw new Error(result.error || '保存失败。');
             version=result.data.version; boxes=result.data.boxes;
+            data.batch_id = result.data.batch_id;
+            data.batches = result.data.batches;
             [...expandedBoxes].forEach(index => { if (index >= boxes.length) expandedBoxes.delete(index); });
             if (selectedTargetBox !== null && !expandedBoxes.has(selectedTargetBox)) selectedTargetBox = null;
             showAlert(result.message,'success'); renderBoxes();

@@ -86,7 +86,7 @@ from packing_list_export import (
     generate_compact_packing_list_workbook,
     generate_packing_list_workbook,
 )
-from customs_export import build_customs_snapshot, generate_customs_workbook
+from customs_export import build_customs_snapshot, customs_packing_boxes, generate_customs_workbook
 from customer_history import DEFAULT_CUTOFF, FIELDS as HISTORY_FIELDS, history_values, preview_workbook
 from customer_adjustments import has_international_freight
 
@@ -364,6 +364,16 @@ def _customs_data_from_document(document):
     except (TypeError, ValueError):
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def _customs_packing_outdated(pi, document, data):
+    if not document or document.status != 'confirmed':
+        return False
+    snapshot = data.get('_confirmed_snapshot') or {}
+    return (
+        not pi.packing_list or not pi.packing_list.is_completed
+        or snapshot.get('boxes') != customs_packing_boxes(pi)
+    )
 
 MANAGED_FIELD_LABELS = {
     'shipping_note': '客户费用/折扣类型',
@@ -7133,6 +7143,7 @@ def _packing_list_payload(pi, packing_list=None, batch=None, prefill=False):
         'customer': pi.customer.name if pi.customer else '',
         'salesperson': pi.salesperson or '',
         'status': batch.status if batch else 'unsaved',
+        'packing_completed': bool(packing_list and packing_list.is_completed),
         'batch_id': batch.id if batch else None,
         'batch_no': batch.batch_no if batch else 1,
         'batches': [{
@@ -7236,6 +7247,8 @@ def _validate_packing_boxes(pi, raw_boxes, completing=False, limits=None,
         length_cm = _packing_number(raw_box.get('length_cm'), '长度')
         width_cm = _packing_number(raw_box.get('width_cm'), '宽度')
         height_cm = _packing_number(raw_box.get('height_cm'), '高度')
+        if completing and not all((net_weight, gross_weight, length_cm, width_cm, height_cm)):
+            raise ValueError(f'请填写箱号“{box_no}”的净重、毛重、长、宽和高，且均须大于 0。')
         raw_items = raw_box.get('items')
         if not isinstance(raw_items, list):
             raise ValueError(f'箱号“{box_no}”的产品数据格式不正确。')
@@ -7679,12 +7692,12 @@ def packing_list_save(pi_id):
         db.session.rollback()
         current_app.logger.exception('Saving packing list failed')
         return jsonify({'success': False, 'error': '保存装箱单失败，请稍后重试。'}), 500
+    message = f'第 {batch.batch_no} 批草稿已保存。'
+    if action == 'complete':
+        message = '装箱单已完成。' if packing_list.is_completed else f'第 {batch.batch_no} 批已完成。'
     return jsonify({
         'success': True,
-        'message': (
-            f'第 {batch.batch_no} 批已完成。'
-            if action == 'complete' else f'第 {batch.batch_no} 批草稿已保存。'
-        ),
+        'message': message,
         'data': _packing_list_payload(pi, packing_list, batch),
     })
 
@@ -7845,6 +7858,8 @@ def customs_document_edit(pi_id):
     require_pi_access(pi)
     document = CustomsDocument.query.filter_by(pi_id=pi.id).first()
     data = _customs_data_from_document(document)
+    packing_outdated = _customs_packing_outdated(pi, document, data)
+    confirmed = bool(document and document.status == 'confirmed' and not packing_outdated)
     data.pop('_confirmed_snapshot', None)
     country = (pi.customer.country or '').strip()
     defaults = {
@@ -7868,7 +7883,7 @@ def customs_document_edit(pi_id):
             if not is_admin():
                 abort(403)
             reason = (request.form.get('unlock_reason') or '').strip()
-            if not document or document.status != 'confirmed':
+            if not confirmed:
                 flash('当前报关资料不是已确认状态。', 'warning')
             elif not reason:
                 flash('管理员解锁必须填写修改原因。', 'danger')
@@ -7910,7 +7925,7 @@ def customs_document_edit(pi_id):
                     flash('报关资料已被其他人更新，请刷新后重试。', 'danger')
             return redirect(url_for('customs_document_edit', pi_id=pi.id))
 
-        if document and document.status == 'confirmed':
+        if confirmed:
             flash('已确认的报关资料已锁定，请由管理员先解锁。', 'danger')
             return redirect(url_for('customs_document_edit', pi_id=pi.id))
         if document and _submitted_version(document) != document.version:
@@ -7963,6 +7978,8 @@ def customs_document_edit(pi_id):
                 document.confirmed_at = datetime.utcnow()
             else:
                 document.status = 'draft'
+                document.confirmed_by = ''
+                document.confirmed_at = None
             document.data_json = json.dumps(
                 data, ensure_ascii=False, default=str
             )
@@ -8004,6 +8021,7 @@ def customs_document_edit(pi_id):
     )
     response = make_response(render_template(
         'customs_document.html', pi=pi, document=document, data=data,
+        confirmed=confirmed, packing_outdated=packing_outdated,
         missing_products=missing_products, packing_ready=packing_ready,
         field_labels=CUSTOMS_DOCUMENT_LABELS,
     ))
@@ -8022,13 +8040,16 @@ def customs_document_export(pi_id):
         flash('请先保存报关资料草稿。', 'warning')
         return redirect(url_for('customs_document_edit', pi_id=pi.id))
     data = _customs_data_from_document(document)
+    packing_outdated = _customs_packing_outdated(pi, document, data)
+    if packing_outdated:
+        data.pop('_confirmed_snapshot', None)
     try:
         content = generate_customs_workbook(pi, document, data)
     except Exception:
         current_app.logger.exception('Customs workbook export failed')
         flash('生成报关资料失败，请联系管理员查看日志。', 'danger')
         return redirect(url_for('customs_document_edit', pi_id=pi.id))
-    suffix = '' if document.status == 'confirmed' else '-DRAFT'
+    suffix = '' if document.status == 'confirmed' and not packing_outdated else '-DRAFT'
     response = send_file(
         BytesIO(content),
         mimetype=(

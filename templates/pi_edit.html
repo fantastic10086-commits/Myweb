@@ -73,10 +73,11 @@
     }
     function updateTotal() {
         if (!totalDisplay || !totalInput) return;
-        var total = 0, weightTotal = 0, missingWeights = 0, sym = getSymbol();
+        var total = 0, totalQuantity = 0, weightTotal = 0, missingWeights = 0, sym = getSymbol();
         var keys = selectedProductOrder;
         for (var i = 0; i < keys.length; i++) {
             var p = selectedProducts[keys[i]];
+            totalQuantity += Number(p.qty) || 0;
             total += PIPrices.amount(p.price || 0, p.qty || 0);
             var knownWeight = p.unitWeight !== null && p.unitWeight !== undefined && p.unitWeight !== '' && Number.isFinite(Number(p.unitWeight)) && Number(p.unitWeight) >= 0;
             var rowWeight = knownWeight ? Number(p.unitWeight) * p.qty : null;
@@ -85,6 +86,7 @@
             if (weightCell) weightCell.textContent = rowWeight === null ? '待补全' : rowWeight.toFixed(4);
 
         }
+        document.getElementById('orderQuantity').textContent = totalQuantity.toLocaleString('zh-CN');
         var weightDisplay = document.getElementById('orderWeight');
         if (weightDisplay) weightDisplay.textContent = (missingWeights ? '已知重量小计：' : '订单总净重：') + weightTotal.toFixed(4) + ' kg' + (missingWeights ? '（' + missingWeights + ' 项重量待补全）' : '');
         var shipping = signedAdjustment();
@@ -587,7 +589,10 @@
                 </div>
                 <div class="pi-product-footer border-top">
                     <button type="button" class="btn btn-outline-primary pi-structural-control" id="add_product_bottom_btn"><i class="bi bi-plus-lg"></i> 添加产品</button>
-                    <div id="orderWeight" class="text-end fw-bold"></div>
+                    <div class="text-end fw-bold">
+                        <div>产品总数量：<span id="orderQuantity">0</span> 件</div>
+                        <div id="orderWeight"></div>
+                    </div>
                 </div>
             </div>
         </div>

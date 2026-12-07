@@ -2,7 +2,6 @@
 {% block title %}报关资料 {{ pi.pi_number }}{% endblock %}
 
 {% block content %}
-{% set confirmed = document and document.status == 'confirmed' %}
 <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
     <div>
         <div class="d-flex align-items-center gap-2 mb-1">
@@ -12,6 +11,8 @@
             <h2 class="mb-0"><i class="bi bi-file-earmark-spreadsheet me-2"></i>报关资料</h2>
             {% if confirmed %}
             <span class="badge bg-success">已正式确认</span>
+            {% elif packing_outdated %}
+            <span class="badge bg-warning text-dark">装箱已更新 · 待重新确认</span>
             {% elif document %}
             <span class="badge bg-warning text-dark">草稿</span>
             {% else %}
@@ -31,6 +32,10 @@
     {% endif %}
 </div>
 
+{% if packing_outdated %}
+<div class="alert alert-warning" role="status">草稿 Excel 已使用最新装箱数据。核对后可重新正式确认，原确认版本保留在版本记录中。</div>
+{% endif %}
+
 <div class="card mb-3 border-primary-subtle">
     <div class="card-header fw-semibold">正式确认检查</div>
     <div class="card-body py-3">
@@ -49,7 +54,7 @@
             </span>
         </div>
         <div class="small text-muted mt-2">
-            草稿可随时保存和导出；正式确认后资料会锁定，并保存当时的 PI、产品、装箱和报关数据快照。
+            草稿导出使用最新装箱数据。正式确认会保存当时的资料，装箱变更后可重新核对和确认。
         </div>
     </div>
 </div>

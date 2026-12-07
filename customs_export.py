@@ -53,6 +53,54 @@ def _model_summary(group, limit=3):
     return summary
 
 
+def customs_packing_boxes(pi):
+    packing_list = pi.packing_list
+    if not packing_list:
+        return []
+    boxes = []
+    for box in sorted(packing_list.boxes, key=lambda row: (
+        int(row.box_no) if str(row.box_no).isdecimal() else row.sort_order + 1,
+        row.sort_order,
+    )):
+        entry = {
+            'box_no': box.box_no,
+            'net_weight': float(box.net_weight or 0),
+            'gross_weight': float(box.gross_weight or 0),
+            'length_cm': float(box.length_cm or 0),
+            'width_cm': float(box.width_cm or 0),
+            'height_cm': float(box.height_cm or 0),
+            'volume_cbm': float(box.volume_cbm or 0),
+            'shipping_mark': box.shipping_mark or '',
+            'note': box.note or '',
+            'items': [
+                {
+                    'product_name': item.product_name,
+                    'product_code': item.product_code or '',
+                    'specification': item.specification or '',
+                    'quantity': int(item.quantity or 0),
+                    'unit': (
+                        item.pi_item.product.customs_unit
+                        if item.pi_item and item.pi_item.product
+                        else '件'
+                    ) or '件',
+                    'note': item.note or '',
+                }
+                for item in box.items
+            ],
+        }
+        if (box.carton_count or 1) > 1:
+            entry['carton_count'] = box.carton_count
+        boxes.append(entry)
+    return boxes
+
+
+def _packing_total(boxes, measure=None):
+    return sum(
+        box.get('carton_count', 1) * (box[measure] if measure else 1)
+        for box in boxes
+    )
+
+
 def build_customs_snapshot(pi, form_data):
     """Capture every value used by the export so confirmed files stay stable."""
     groups = OrderedDict()
@@ -124,36 +172,6 @@ def build_customs_snapshot(pi, form_data):
         group['model_summary'] = _model_summary(group)
         normalized_groups.append(group)
 
-    packing_list = pi.packing_list
-    boxes = []
-    for box in packing_list.boxes if packing_list else []:
-        boxes.append({
-            'box_no': box.box_no,
-            'net_weight': float(box.net_weight or 0),
-            'gross_weight': float(box.gross_weight or 0),
-            'length_cm': float(box.length_cm or 0),
-            'width_cm': float(box.width_cm or 0),
-            'height_cm': float(box.height_cm or 0),
-            'volume_cbm': float(box.volume_cbm or 0),
-            'shipping_mark': box.shipping_mark or '',
-            'note': box.note or '',
-            'items': [
-                {
-                    'product_name': item.product_name,
-                    'product_code': item.product_code or '',
-                    'specification': item.specification or '',
-                    'quantity': int(item.quantity or 0),
-                    'unit': (
-                        item.pi_item.product.customs_unit
-                        if item.pi_item and item.pi_item.product
-                        else '件'
-                    ) or '件',
-                    'note': item.note or '',
-                }
-                for item in box.items
-            ],
-        })
-
     company_name = (
         'Changzhou Qisuo Welding And Cutting Equipment Co., Ltd.'
         if (pi.company or '').lower() == 'qisuo'
@@ -200,7 +218,7 @@ def build_customs_snapshot(pi, form_data):
             if not key.startswith('_')
         },
         'groups': normalized_groups,
-        'boxes': boxes,
+        'boxes': customs_packing_boxes(pi),
     }
 
 
@@ -314,9 +332,9 @@ def _populate_declaration(workbook, donor, snapshot):
         'L10': customs.get('destination_port', ''),
         'M10': customs.get('departure_port', ''),
         'A12': customs.get('packing_type', ''),
-        'D12': len(boxes),
-        'E12': round(sum(box['gross_weight'] for box in boxes), 3),
-        'H12': round(sum(box['net_weight'] for box in boxes), 3),
+        'D12': _packing_total(boxes),
+        'E12': round(_packing_total(boxes, 'gross_weight'), 3),
+        'H12': round(_packing_total(boxes, 'net_weight'), 3),
         'I12': snapshot['price_terms'],
         'J12': fee_text('freight'),
         'L12': fee_text('insurance'),
@@ -360,7 +378,7 @@ def _populate_declaration(workbook, donor, snapshot):
         _clear_row(ws, target_row, 14)
     ws.cell(total_row, 3, '合计')
     ws.cell(total_row, 5, sum(group['quantity'] for group in groups))
-    ws.cell(total_row, 6, round(sum(box['net_weight'] for box in boxes), 3))
+    ws.cell(total_row, 6, round(_packing_total(boxes, 'net_weight'), 3))
     ws.cell(total_row, 9, snapshot['product_total'])
     ws.cell(total_row, 9).number_format = '#,##0.00'
     for column, value in (
@@ -444,9 +462,9 @@ def _populate_invoice(workbook, donor, snapshot):
     ws.cell(total_row, 5).number_format = '#,##0.00'
     ws.merge_cells(start_row=footer_row, start_column=1, end_row=footer_row, end_column=5)
     ws.cell(footer_row, 1, (
-        f"Packing: {len(boxes)} CARTONS    "
-        f"Gross Weight: {sum(box['gross_weight'] for box in boxes):g} KGS    "
-        f"Net Weight: {sum(box['net_weight'] for box in boxes):g} KGS"
+        f"Packing: {_packing_total(boxes)} CARTONS    "
+        f"Gross Weight: {_packing_total(boxes, 'gross_weight'):g} KGS    "
+        f"Net Weight: {_packing_total(boxes, 'net_weight'):g} KGS"
     ))
     _move_stamp(ws, f'D{footer_row + 1}', 105, 94)
     _setup_print(ws, 'E', footer_row + 6)
@@ -519,19 +537,23 @@ def _populate_packing(workbook, donor, snapshot):
         customs.get('destination_country', ''),
     )
     ws['B14'] = customs.get('packing_type', '') or 'CARTONS'
-    ws['F14'] = len(snapshot['boxes'])
+    ws['F14'] = _packing_total(snapshot['boxes'])
 
     for offset, line in enumerate(lines):
         row = 17 + offset
         box = line['box']
-        mark = box.get('shipping_mark') or f"CTN {box.get('box_no') or line['box_index']}"
+        copies = box.get('carton_count', 1)
+        box_no = box.get('box_no') or line['box_index']
+        if copies > 1 and str(box_no).isdecimal():
+            box_no = f'{box_no}–{int(box_no) + copies - 1}'
+        mark = box.get('shipping_mark') or f'CTN {box_no}'
         first = line['first']
         values = (
             mark if first else '', line['description'],
-            f"{line['quantity']} {line['unit']}", 1 if first else '',
-            box['gross_weight'] if first else '',
-            box['net_weight'] if first else '',
-            box['volume_cbm'] if first else '',
+            f"{line['quantity'] * copies} {line['unit']}", copies if first else '',
+            box['gross_weight'] * copies if first else '',
+            box['net_weight'] * copies if first else '',
+            box['volume_cbm'] * copies if first else '',
         )
         for column, value in enumerate(values, 1):
             ws.cell(row, column, value)
@@ -552,16 +574,11 @@ def _populate_packing(workbook, donor, snapshot):
             )
 
     ws.cell(total_row, 2, 'TOTAL:')
-    ws.cell(total_row, 4, len(snapshot['boxes']))
-    ws.cell(total_row, 5, round(sum(
-        box['gross_weight'] for box in snapshot['boxes']
-    ), 3))
-    ws.cell(total_row, 6, round(sum(
-        box['net_weight'] for box in snapshot['boxes']
-    ), 3))
-    ws.cell(total_row, 7, round(sum(
-        box['volume_cbm'] for box in snapshot['boxes']
-    ), 6))
+    boxes = snapshot['boxes']
+    ws.cell(total_row, 4, _packing_total(boxes))
+    ws.cell(total_row, 5, round(_packing_total(boxes, 'gross_weight'), 3))
+    ws.cell(total_row, 6, round(_packing_total(boxes, 'net_weight'), 3))
+    ws.cell(total_row, 7, round(_packing_total(boxes, 'volume_cbm'), 6))
     ws.merge_cells(start_row=note_row, start_column=1, end_row=note_row, end_column=7)
     ws.cell(note_row, 1, customs.get('marks_notes', ''))
     _move_stamp(ws, f'E{note_row + 1}', 105, 94)

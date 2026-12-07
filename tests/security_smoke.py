@@ -1,5 +1,6 @@
 """Run with the project virtualenv: python tests/security_smoke.py."""
 
+import json
 import os
 import re
 import shutil
@@ -376,6 +377,103 @@ class SecuritySmokeTests(unittest.TestCase):
                 if pi:
                     db.session.delete(pi)
                     db.session.commit()
+
+    def test_packing_changes_refresh_customs_workbook_and_preserve_confirmation_history(self):
+        with application.app.app_context():
+            product = Product(
+                name='Customs Packing Product', unit_price=10,
+                **application.PRODUCT_CUSTOMS_DEFAULTS,
+            )
+            pi = PI(
+                pi_number='PI-CUSTOMS-PACKING-001', customer_id=self.alice_customer,
+                salesperson='Alice', currency='USD', total_amount=40,
+                received_amount=40, customs_required=True,
+            )
+            item = PIItem(pi=pi, product=product, quantity=4, unit_price=10, amount=40)
+            db.session.add(item)
+            db.session.commit()
+            pi_id, item_id, product_id = pi.id, item.id, product.id
+
+        packing_path = f'/packing-list/{pi_id}'
+        customs_path = f'/pi/{pi_id}/customs-documents'
+        box = {
+            'net_weight': 1.5, 'gross_weight': 2, 'length_cm': 10,
+            'width_cm': 20, 'height_cm': 30, 'carton_count': 2,
+            'items': [{'pi_item_id': item_id, 'quantity': 2}],
+        }
+        values = {
+            'trade_country': '美国', 'destination_country': '美国',
+            'export_date': '2026-09-14', 'declaration_date': '2026-09-14',
+            'supervision_mode': '一般贸易', 'packing_type': '纸箱',
+        }
+
+        def save_packing(box_data, version=0, action='complete'):
+            return self.client.post(f'/api{packing_path}', json={
+                'action': action, 'version': version, 'boxes': [box_data],
+            }, headers={'X-CSRFToken': self.token(packing_path)})
+
+        def confirm_customs(version):
+            response = self.client.post(customs_path, data={
+                **values, 'action': 'confirm', 'version': version,
+                'csrf_token': self.token(customs_path),
+            })
+            self.assertEqual(response.status_code, 302)
+
+        def check_workbook(draft, gross, height):
+            response = self.client.get(f'{customs_path}.xlsx')
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual('DRAFT' in response.headers['Content-Disposition'], draft)
+            workbook = load_workbook(BytesIO(response.data), data_only=True)
+            self.assertEqual(workbook['报关单']['D12'].value, 2)
+            self.assertEqual(workbook['报关单']['E12'].value, gross * 2)
+            self.assertEqual(workbook['报关单']['H12'].value, 3)
+            self.assertIn(f'10 × 20 × {height} cm', workbook['装箱单']['B17'].value)
+            self.assertEqual(workbook['装箱单']['D17'].value, 2)
+            self.assertEqual(workbook['装箱单']['E17'].value, gross * 2)
+            workbook.close()
+
+        try:
+            self.login('alice')
+            for field in ('net_weight', 'gross_weight', 'length_cm', 'width_cm', 'height_cm'):
+                with self.subTest(required_field=field):
+                    incomplete = {key: value for key, value in box.items() if key != field}
+                    response = save_packing(incomplete)
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn('均须大于 0', response.json['error'])
+            partial = save_packing({**box, 'height_cm': ''}, action='draft')
+            self.assertEqual(partial.status_code, 200)
+            self.assertFalse(partial.json['data']['packing_completed'])
+            completed = save_packing(box, partial.json['data']['version'])
+            self.assertEqual(completed.status_code, 200)
+            self.assertTrue(completed.json['data']['packing_completed'])
+            self.assertEqual(completed.json['message'], '装箱单已完成。')
+            confirm_customs(0)
+            check_workbook(draft=False, gross=2, height=30)
+
+            updated = save_packing(
+                {**box, 'gross_weight': 3, 'height_cm': 40},
+                completed.json['data']['version'],
+            )
+            self.assertEqual(updated.status_code, 200)
+            self.assertIn('装箱已更新', self.client.get(customs_path).get_data(as_text=True))
+            check_workbook(draft=True, gross=3, height=40)
+
+            with application.app.app_context():
+                document = CustomsDocument.query.filter_by(pi_id=pi_id).one()
+                version = document.version
+            confirm_customs(version)
+            check_workbook(draft=False, gross=3, height=40)
+            with application.app.app_context():
+                revisions = CustomsDocument.query.filter_by(pi_id=pi_id).one().revisions
+                self.assertEqual([
+                    json.loads(row.data_json)['_confirmed_snapshot']['boxes'][0]['height_cm']
+                    for row in revisions
+                ], [40, 30])
+        finally:
+            with application.app.app_context():
+                db.session.delete(db.session.get(PI, pi_id))
+                db.session.delete(db.session.get(Product, product_id))
+                db.session.commit()
 
     def test_pi_list_combines_workflow_actions_and_shows_customer_country(self):
         with application.app.app_context():
@@ -4334,7 +4432,7 @@ class SecuritySmokeTests(unittest.TestCase):
             self.assertIn("body.className='card-body packing-box-body p-2'", editor_html)
             self.assertIn("measureFields.className='row g-2 mb-2 packing-measure-fields'", editor_html)
             self.assertIn("body.append(measureFields,cartonHint,noteFields,cbm,itemList,boxActions)", editor_html)
-            self.assertGreaterEqual(editor_html.count("{className:'col'}"), 5)
+            self.assertEqual(editor_html.count('boxIndex,measurementOptions)'), 5)
             self.assertIn("field('相同箱数'", editor_html)
             self.assertIn("qtyLabel.textContent='每箱数量'", editor_html)
             self.assertEqual(
