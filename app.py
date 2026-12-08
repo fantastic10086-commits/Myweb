@@ -7,7 +7,7 @@ Foreign Trade Proforma Invoice Generator
 Run with: python app.py
 """
 
-from country_names import normalize_country, english_country
+from country_names import country_filter_options, english_country, normalize_country
 import os
 import sys
 import uuid
@@ -2996,13 +2996,20 @@ def _filter_list_department(query, salesperson):
     return query, departments, department
 
 
+def _read_country_filter(country_query):
+    value = normalize_country(request.args.get('country', ''))
+    options, matches = country_filter_options(
+        (row[0] for row in country_query.distinct()), value,
+    )
+    return value, options, matches
+
+
 @app.route('/customers')
 @login_required
 def customer_list():
     search = request.args.get('search', '').strip()
     sort = request.args.get('sort', '').strip()
     sp_filter = request.args.get('sp', '').strip()
-    country_filter = normalize_country(request.args.get('country', ''))
     deal_min_str = request.args.get('deal_min', '').strip()
     deal_max_str = request.args.get('deal_max', '').strip()
     date_from = request.args.get('date_from', '').strip()
@@ -3015,13 +3022,11 @@ def customer_list():
     cumulative = func.coalesce(Customer.total_deal_usd, 0) + func.coalesce(Customer.historical_deal_usd, 0)
     customer_type_options = _customer_types_query().all()
     query = filter_by_user(Customer.query, Customer, 'salesperson')
-    country_values = {}
-    for (stored_country,) in query.with_entities(Customer.country).distinct():
-        country = normalize_country(stored_country)
-        if country:
-            country_values.setdefault(country, []).append(stored_country)
+    country_filter, country_options, country_matches = _read_country_filter(
+        query.with_entities(Customer.country)
+    )
     if country_filter:
-        query = query.filter(Customer.country.in_(country_values.get(country_filter, [])))
+        query = query.filter(Customer.country.in_(country_matches))
     query, departments, department = _filter_list_department(query, Customer.salesperson)
     if search:
         query = query.filter(
@@ -3110,7 +3115,7 @@ def customer_list():
     customers = query.limit(per_page).offset((page - 1) * per_page).all()
     return render_template('customers.html', customers=customers, search=search, sort=sort,
                            sp_filter=sp_filter, deal_min=deal_min_str, deal_max=deal_max_str,
-                           country_filter=country_filter, country_options=sorted(country_values),
+                           country_filter=country_filter, country_options=country_options,
                            departments=departments, department=department,
                            date_from=date_from, date_to=date_to, page=page,
                            customer_type=customer_type, follow_filter=follow_filter, today=today,
@@ -4295,11 +4300,6 @@ def fees_report():
     salesperson_filter, date_from, date_to, preset = _report_filter_values()
 
     customer_name_filter = request.args.get('customer_name', '').strip()
-    country_filter = normalize_country(request.args.get('country', ''))
-    country_options = sorted({row[0] for row in db.session.query(Customer.country)
-        .join(PI, PI.customer_id == Customer.id)
-        .filter(PI.received_amount > 0, PI.deleted_at.is_(None)).distinct().all()
-        if row[0] and row[0].strip()})
 
     # An order enters this report after any payment. Profit is calculated from
     # the full order revenue, but is only shown once all PI items have purchase
@@ -4314,13 +4314,16 @@ def fees_report():
         PI.received_amount > 0,
         PI.deleted_at.is_(None),
     )
+    country_filter, country_options, country_matches = _read_country_filter(
+        pi_query.join(PI.customer).with_entities(Customer.country)
+    )
     pi_query = _apply_report_filters(
         pi_query, salesperson_filter, date_from, date_to
     )
     if customer_name_filter:
         pi_query = pi_query.filter(_pi_customer_contact_filter(customer_name_filter))
     if country_filter:
-        pi_query = pi_query.filter(PI.customer.has(Customer.country == country_filter))
+        pi_query = pi_query.filter(PI.customer.has(Customer.country.in_(country_matches)))
     pis = pi_query.order_by(PI.created_at.desc()).all()
 
     def finite_amount(amount):
@@ -6914,14 +6917,11 @@ def pi_list():
     elif customs_status == 'unregistered':
         query = query.filter(PI.customs_required.is_(None))
 
-    country_filter = normalize_country(request.args.get('country', ''))
-    country_options = sorted({
-        row[0] for row in filter_by_user(PI.query, PI, 'salesperson')
-        .join(PI.customer).with_entities(Customer.country).distinct().all()
-        if row[0] and row[0].strip()
-    })
+    country_filter, country_options, country_matches = _read_country_filter(
+        filter_by_user(PI.query, PI, 'salesperson').join(PI.customer).with_entities(Customer.country)
+    )
     if country_filter:
-        query = query.filter(PI.customer.has(Customer.country == country_filter))
+        query = query.filter(PI.customer.has(Customer.country.in_(country_matches)))
     customer_name_filter = request.args.get('customer_name', '').strip()
     if customer_name_filter:
         query = query.filter(_pi_customer_contact_filter(customer_name_filter))
@@ -7339,24 +7339,21 @@ def packing_list_index():
         PI,
         'salesperson',
     )
-    query = _apply_report_filters(query, salesperson_filter, date_from, date_to)
     # A first payment opens packing work. Keep an already-created historical
     # packing list visible so it can still be reviewed/exported after reversal.
     query = query.outerjoin(PackingList).filter(
         (func.coalesce(PI.received_amount, 0) > 0) | (PackingList.id.isnot(None))
     )
+    country_filter, country_options, country_matches = _read_country_filter(
+        query.join(PI.customer).with_entities(Customer.country)
+    )
+    query = _apply_report_filters(query, salesperson_filter, date_from, date_to)
     if status_filter == 'unsaved':
         query = query.filter(PackingList.id.is_(None))
     elif status_filter in ('draft', 'completed'):
         query = query.filter(PackingList.status == status_filter)
-    country_filter = normalize_country(request.args.get('country', ''))
-    country_options = sorted({
-        row[0] for row in filter_by_user(PI.query, PI, 'salesperson')
-        .join(PI.customer).with_entities(Customer.country).distinct().all()
-        if row[0] and row[0].strip()
-    })
     if country_filter:
-        query = query.filter(PI.customer.has(Customer.country == country_filter))
+        query = query.filter(PI.customer.has(Customer.country.in_(country_matches)))
     customer_name_filter = request.args.get('customer_name', '').strip()
     if customer_name_filter:
         query = query.filter(_pi_customer_contact_filter(customer_name_filter))
@@ -10304,17 +10301,14 @@ def procurement_select():
         or_(PI.received_amount > 0, func.json_extract(PI.advance_slip, '$.status') == 'approved'),
         PI.deleted_at.is_(None),
     )
+    country_filter, country_options, country_matches = _read_country_filter(
+        pi_query.join(PI.customer).with_entities(Customer.country)
+    )
     pi_query = _apply_report_filters(
         pi_query, salesperson_filter, date_from, date_to
     )
-    country_filter = normalize_country(request.args.get('country', ''))
-    country_options = sorted({
-        row[0] for row in filter_by_user(PI.query, PI, 'salesperson')
-        .join(PI.customer).with_entities(Customer.country).distinct().all()
-        if row[0] and row[0].strip()
-    })
     if country_filter:
-        pi_query = pi_query.filter(PI.customer.has(Customer.country == country_filter))
+        pi_query = pi_query.filter(PI.customer.has(Customer.country.in_(country_matches)))
     customer_name_filter = request.args.get('customer_name', '').strip()
     if customer_name_filter:
         pi_query = pi_query.filter(_pi_customer_contact_filter(customer_name_filter))

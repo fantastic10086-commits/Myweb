@@ -1,0 +1,18 @@
+{% macro country_select(field_id, value, options) %}
+<label class="form-label small mb-1" for="{{ field_id }}">国家</label>
+<div class="position-relative" data-country-filter>
+    <div class="input-group input-group-sm">
+        <input id="{{ field_id }}" name="country" type="text" class="form-control" value="{{ value }}"
+               placeholder="输入或选择国家" autocomplete="off" role="combobox" aria-autocomplete="list"
+               aria-expanded="false" aria-controls="{{ field_id }}Options">
+        <button type="button" class="btn btn-outline-secondary border" aria-label="展开国家选项" tabindex="-1" hidden>
+            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+        </button>
+    </div>
+    <div class="dropdown-menu start-0 w-100 shadow-sm overflow-auto" style="max-height: min(16rem, 45vh); min-width: 0">
+        <div id="{{ field_id }}Options" role="listbox" aria-label="国家和地区"></div>
+        <div class="dropdown-item-text small text-muted" role="status" hidden>没有匹配的国家或地区</div>
+    </div>
+    <script type="application/json">{{ options|tojson }}</script>
+</div>
+{% endmacro %}

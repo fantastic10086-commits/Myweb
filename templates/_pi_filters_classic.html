@@ -1,3 +1,4 @@
+{% from "_country_filter.html" import country_select %}
 {% set advanced_active = forwarder_filter or date_from or date_to or payment_reference_filter or tracking_no_filter or payment_status or order_status or customs_status or international_freight %}
 <div class="card mb-3">
 <form method="get" id="piFilters">
@@ -15,11 +16,7 @@
                 <input id="customerNameFilter" name="customer_name" type="text" class="form-control form-control-sm" value="{{ customer_name_filter }}" placeholder="客户名称或联系人姓名">
             </div>
 <div class="pi-filter-cell">
-                <label class="form-label small mb-1" for="countryFilter">国家</label>
-                <input id="countryFilter" name="country" type="text" class="form-control form-control-sm" list="countryFilterOptions" value="{{ country_filter }}" placeholder="输入或选择国家">
-                <datalist id="countryFilterOptions">
-                    {% for country in country_options %}<option value="{{ country }}"></option>{% endfor %}
-                </datalist>
+                {{ country_select("countryFilter", country_filter, country_options) }}
             </div>
             {% if is_admin %}
             <div class="pi-filter-cell">

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_country_filter.html" import country_select %}
 {% block title %}客户{% endblock %}
 
 {% block content %}
@@ -28,16 +29,7 @@
                     <input type="text" id="customerSearch" name="search" class="form-control form-control-sm" placeholder="名称、国家、联系人…" value="{{ search }}">
                 </div>
                 <div class="col-6 col-lg-2">
-                    <label class="form-label small mb-1" for="customerCountryFilter">国家</label>
-                    <select class="form-select form-select-sm" id="customerCountryFilter" name="country">
-                        <option value="">— 全部 —</option>
-                        {% if country_filter and country_filter not in country_options %}
-                        <option value="{{ country_filter }}" selected>{{ country_filter }}</option>
-                        {% endif %}
-                        {% for country in country_options %}
-                        <option value="{{ country }}" {% if country == country_filter %}selected{% endif %}>{{ country }}</option>
-                        {% endfor %}
-                    </select>
+                    {{ country_select("customerCountryFilter", country_filter, country_options) }}
                 </div>
                 <div class="col-6 col-lg-2">
                     <label class="form-label small mb-1" for="customerTypeFilter">客户类型</label>

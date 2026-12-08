@@ -173,6 +173,7 @@
     })();
     </script>
     <script src="{{ url_for('static', filename='download_filename.js') }}"></script>
+    {% if country_options is defined %}<script src="{{ url_for('static', filename='country_filter.js', v='20261208') }}" defer></script>{% endif %}
     {% block extra_scripts %}{% endblock %}
     <script src="{{ url_for('static', filename='eur_rates.js', v='20261109-currencies') }}"></script>
     <script src="{{ url_for('static', filename='customer_adjustments.js', v='20261202') }}"></script>

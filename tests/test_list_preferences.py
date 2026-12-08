@@ -2,7 +2,7 @@
 import unittest
 from urllib.parse import urlparse, parse_qs
 import security_smoke as fixture
-from models import Customer, User, db, UserListPreference
+from models import Customer, PI, User, db, UserListPreference
 from list_preferences import FILTERS
 application = fixture.application
 
@@ -60,6 +60,39 @@ class PreferenceTests(unittest.TestCase):
     self.assertEqual({key for key, name in names.items() if name in response.text}, {expected})
     self.assertIn(f'has_contact={contact}', response.text)
     self.assertIn(f'has_notes={notes}', response.text)
+
+ def test_country_search_across_lists_and_legacy_names(self):
+  records = {
+      'INDIA': ('印度', 'Alice'),
+      'INDONESIA': ('印度尼西亚', 'Alice'),
+      'LEGACY-ID': ('Indonesia', 'Alice'),
+      'PRIVATE': ('Private test territory', 'Bob'),
+  }
+  with application.app.app_context():
+   for key, (country, salesperson) in records.items():
+    customer = Customer(name=f'Country customer {key}', country=country, salesperson=salesperson)
+    db.session.add(PI(pi_number=f'PI-COUNTRY-{key}', customer=customer,
+                      currency='USD', salesperson=salesperson, received_amount=10, total_amount=10))
+   db.session.commit()
+
+  cases = {'印': {'INDIA', 'INDONESIA', 'LEGACY-ID'},
+           'indo': {'INDONESIA', 'LEGACY-ID'}, '印尼': {'INDONESIA', 'LEGACY-ID'},
+           '印度': {'INDIA'}, '没有该国家': set()}
+  paths = ('/customers', '/pi/list', '/procurement', '/packing-lists', '/profit-report')
+  for path in paths:
+   prefix = 'Country customer ' if path == '/customers' else 'PI-COUNTRY-'
+   for term, expected in cases.items():
+    with self.subTest(path=path, term=term):
+     response = self.client.get(path, query_string={'country': term})
+     self.assertEqual(response.status_code, 200)
+     self.assertIn('aria-autocomplete="list"', response.text)
+     self.assertEqual({key for key in records if f'{prefix}{key}' in response.text}, expected)
+
+  self.signin('alice')
+  for path in ('/customers', '/pi/list', '/packing-lists'):
+   response = self.client.get(path, query_string={'country': 'Private'})
+   self.assertEqual(response.status_code, 200)
+   self.assertNotIn('Private test territory', response.text)
 
  def test_users_and_explicit_empty_are_independent(self):
   path=self.path('product_list')

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_country_filter.html" import country_select %}
 {% from "_packing_company.html" import company_select %}
 {% from "_order_sort.html" import sort_header, updated_date, mobile_sort with context %}
 {% block title %}装箱单{% endblock %}
@@ -25,11 +26,7 @@
                 <input id="piNumberFilter" type="text" class="form-control form-control-sm" name="pi_number" value="{{ pi_number_filter }}" placeholder="完整或部分 PI 编号">
             </div>
             <div class="col-md-3 col-xl-2">
-                <label class="form-label small mb-1" for="countryFilter">国家</label>
-                <input id="countryFilter" name="country" type="text" class="form-control form-control-sm" list="countryFilterOptions" value="{{ country_filter }}" placeholder="输入或选择国家；留空为全部">
-                <datalist id="countryFilterOptions">
-                    {% for country in country_options %}<option value="{{ country }}"></option>{% endfor %}
-                </datalist>
+                {{ country_select("countryFilter", country_filter, country_options) }}
             </div>
             <div class="col-md-3 col-xl-2">
                 <label class="form-label small mb-1" for="customerNameFilter">客户／联系人</label>
