@@ -11,8 +11,11 @@
 .pi-edit-info small, .pi-edit-info .form-text { font-size:.75rem; line-height:1.35; }
 @media(max-width:767px) { .pi-edit-info { grid-template-columns:1fr; } }
 
+.sel-price, .sel-qty { -moz-appearance: textfield; appearance: textfield; }
+.sel-price::-webkit-inner-spin-button, .sel-price::-webkit-outer-spin-button,
+.sel-qty::-webkit-inner-spin-button, .sel-qty::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 </style>
-<link rel="stylesheet" href="{{ url_for('static', filename='pi_order_layout.css', v='20261209-product-alignment') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='pi_order_layout.css', v='20261209-product-headings') }}">
 {% endblock %}
 
 {% block extra_scripts %}
@@ -114,14 +117,14 @@
         var sym = getSymbol();
         tr.innerHTML =
             '<td><div class="d-flex flex-column align-items-center gap-1"><span class="row-num"></span><button type="button" class="btn btn-sm btn-outline-secondary sel-drag py-0 px-1" title="按住拖动排序；方向键上下移动" aria-label="拖动产品排序" aria-keyshortcuts="ArrowUp ArrowDown"><i class="bi bi-grip-vertical" aria-hidden="true"></i></button></div></td>' +
-            '<td><div class="d-flex align-items-start gap-2">' + PIItemImages.markup(p.id) + '<div class="flex-grow-1 pi-product-editor"><input aria-label="本单产品名称" placeholder="本单产品名称" type="text" maxlength="200" required class="form-control form-control-sm sel-name pi-structural-control" name="item_name_' + p.id + '" value="' + escHtml(p.name) + '"><input aria-label="本单产品规格" placeholder="本单规格（可留空）" type="text" maxlength="200" class="form-control form-control-sm mt-1 sel-spec pi-structural-control" name="item_spec_' + p.id + '" value="' + escHtml(p.spec) + '"><button type="button" class="btn btn-link btn-sm p-0 sel-restore text-start pi-structural-control">恢复原品名、规格和编码</button></div></div></td>' +
-            '<td><input aria-label="本单产品编码" placeholder="本单编码（可留空）" type="text" maxlength="200" class="form-control form-control-sm sel-code pi-structural-control" name="item_code_' + p.id + '" value="' + escHtml(p.code) + '"></td>' +
-            '<td class="text-end"><div class="input-group input-group-sm flex-nowrap"><span class="input-group-text sel-price-symbol">' + sym + '</span><input type="number" step="0.001" min="0" class="form-control form-control-sm sel-price pi-structural-control" value="' + p.price.toFixed(3) + '"></div></td>' +
-            '<td class="text-end"><input type="number" class="form-control form-control-sm sel-qty pi-structural-control" value="' + p.qty + '" min="1"></td>' +
-            '<td class="text-end"><input aria-label="单重 kg" type="number" step="any" min="0" class="form-control form-control-sm sel-weight" name="unit_weight_kg_' + p.id + '" value="' + escHtml(p.unitWeight == null ? '' : p.unitWeight) + '" placeholder="待补全"></td>' +
+            '<td><div class="d-flex align-items-start gap-2">' + PIItemImages.markup(p.id) + '<div class="flex-grow-1" style="min-width:160px;"><input aria-label="本单产品名称" placeholder="本单产品名称" type="text" maxlength="200" required class="form-control form-control-sm sel-name pi-structural-control" name="item_name_' + p.id + '" value="' + escHtml(p.name) + '"><input aria-label="本单产品规格" placeholder="本单规格（可留空）" type="text" maxlength="200" class="form-control form-control-sm mt-1 sel-spec pi-structural-control" name="item_spec_' + p.id + '" value="' + escHtml(p.spec) + '"><button type="button" class="btn btn-link btn-sm p-0 sel-restore pi-structural-control">恢复原品名、规格和编码</button></div></div></td>' +
+            '<td><input aria-label="本单产品编码" placeholder="本单编码（可留空）" type="text" maxlength="200" class="form-control form-control-sm sel-code pi-structural-control" name="item_code_' + p.id + '" value="' + escHtml(p.code) + '" style="min-width:110px;"></td>' +
+            '<td class="text-end"><div class="input-group input-group-sm flex-nowrap" style="width:110px;"><span class="input-group-text sel-price-symbol">' + sym + '</span><input type="number" step="0.001" min="0" class="form-control form-control-sm sel-price pi-structural-control" value="' + p.price.toFixed(3) + '" style="min-width:0;"></div></td>' +
+            '<td><input type="number" class="form-control form-control-sm sel-qty pi-structural-control" value="' + p.qty + '" min="1" style="width:70px;"></td>' +
+            '<td><input aria-label="单重 kg" type="number" step="any" min="0" class="form-control form-control-sm sel-weight" name="unit_weight_kg_' + p.id + '" value="' + escHtml(p.unitWeight == null ? '' : p.unitWeight) + '" placeholder="待补全"></td>' +
             '<td class="text-end sel-total-weight"></td>' +
             '<td class="text-end fw-bold sel-amt">' + sym + PIPrices.amount(p.price, p.qty).toFixed(2) + '</td>' +
-            '<td><div class="d-flex gap-1 pi-row-actions"><button type="button" title="复制此产品行" aria-label="复制此产品行" class="btn btn-sm btn-outline-primary sel-copy pi-structural-control"><i class="bi bi-copy"></i></button><button type="button" class="btn btn-sm btn-outline-danger pi-structural-control">&times;</button></div></td>' +
+            '<td><div class="d-flex gap-1"><button type="button" title="复制此产品行" aria-label="复制此产品行" class="btn btn-sm btn-outline-primary sel-copy pi-structural-control"><i class="bi bi-copy"></i></button><button type="button" class="btn btn-sm btn-outline-danger pi-structural-control">&times;</button></div></td>' +
             '<input type="hidden" name="row_product_' + p.id + '" value="' + p.productId + '">' +
             (p.itemId ? '<input type="hidden" name="row_item_' + p.id + '" value="' + p.itemId + '">' : '') +
             '<input type="hidden" name="selected_' + p.id + '" value="on">' +
@@ -578,7 +581,7 @@
             <div class="card-body">
                 <div class="table-responsive mt-2" id="selected_products_area">
                     <small class="text-muted d-block mb-2">按住行首手柄拖动排序。品名、规格、编码和图片仅修改当前 PI，产品库资料不变。</small>
-                    <table class="table table-hover mb-0 align-middle" id="selected_products_table">
+                    <table class="table table-hover mb-0 align-middle" id="selected_products_table" style="min-width:1050px">
                         {% include '_pi_product_columns.html' %}
                         <tbody></tbody>
                         {% with lock_structure=true %}
