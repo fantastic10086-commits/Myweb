@@ -17,11 +17,78 @@
 .pi-bank-details { grid-column:1/-1; font-size:.8rem; color:#6c757d; }
 .pi-bank-details > .mb-3 { margin-top:.5rem; }
 .pi-product-toolbar { position:sticky; top:0; z-index:1010; background:#fff; border-bottom:1px solid #dee2e6; box-shadow:0 2px 5px rgba(0,0,0,.06); }
-#selected_products_table .pi-product-totals td { padding-top:.65rem; padding-bottom:.65rem; border-bottom:0; }
+#selected_products_table { width:100%; min-width:67rem; table-layout:fixed; }
+.pi-product-col-number { width:3.25rem; }
+.pi-product-col-code { width:10rem; }
+.pi-product-col-price { width:7.75rem; }
+.pi-product-col-quantity { width:6rem; }
+.pi-product-col-unit-weight { width:6rem; }
+.pi-product-col-weight { width:8rem; }
+.pi-product-col-amount { width:8rem; }
+.pi-product-col-actions { width:5rem; }
+#selected_products_table .pi-product-editor { min-width:0; }
+#selected_products_table :is(.sel-price, .sel-qty, .sel-weight) {
+    padding-inline-end:.5rem;
+    text-align:right;
+    appearance:textfield;
+}
+#selected_products_table :is(.sel-price, .sel-qty, .sel-weight)::-webkit-inner-spin-button,
+#selected_products_table :is(.sel-price, .sel-qty, .sel-weight)::-webkit-outer-spin-button {
+    appearance:none;
+    margin:0;
+}
+#selected_products_table :is(.sel-price, .sel-qty, .sel-weight, .sel-total-weight, .sel-amt, .pi-product-total) {
+    font-variant-numeric:tabular-nums;
+}
+#selected_products_table :is(.sel-total-weight, .sel-amt, .pi-product-total) { overflow-wrap:anywhere; }
+#selected_products_table .pi-row-actions { justify-content:flex-end; }
+#selected_products_table .pi-product-totals td { padding-block:.65rem; border-bottom:0; }
 #selected_products_table .pi-product-total { vertical-align:top; line-height:1.35; }
 .pi-product-total-label { font-size:.8rem; font-weight:600; color:var(--bs-secondary-color); margin-bottom:.2rem; }
 #orderWeightMissing { font-size:.75rem; }
 #selected_products_table .sel-drag { cursor:grab; touch-action:none; user-select:none; min-width:1.75rem; min-height:1.75rem; }
 #selected_products_table .pi-reorder-placeholder > td { border:2px dashed var(--bs-primary); background:#eaf3ff; }
+
+/* Match the text inset of the inputs in the product code and numeric columns. */
+@media (min-width:768px) {
+    #selected_products_table thead th:nth-child(3) { padding-inline-start:calc(1rem + 1px); }
+    #selected_products_table thead th:nth-child(n+4):nth-child(-n+6),
+    #selected_products_table .pi-product-quantity-total { padding-inline-end:calc(1rem + 1px); }
+}
+@media (max-width:767.98px) {
+    #selected_products_table { min-width:0; }
+    #selected_products_table :is(colgroup, thead, .pi-product-total-spacer) { display:none; }
+    #selected_products_table,
+    #selected_products_table :is(tbody, tfoot) { display:block; }
+    #selected_products_table tbody tr {
+        display:grid;
+        grid-template-columns:repeat(2, minmax(0, 1fr));
+        gap:.75rem;
+        padding:.85rem 0;
+        border-bottom:1px solid var(--bs-border-color);
+    }
+    #selected_products_table tbody td { display:block; border:0; padding:0; min-width:0; }
+    #selected_products_table tbody td:is(:first-child, :nth-child(2), :nth-child(9)) { grid-column:1 / -1; }
+    #selected_products_table tbody td:nth-child(n+3):nth-child(-n+8)::before {
+        display:block;
+        margin-bottom:.25rem;
+        color:var(--bs-secondary-color);
+        font-size:.75rem;
+        font-weight:600;
+    }
+    #selected_products_table tbody td:nth-child(3)::before { content:"编码"; padding-inline-start:calc(.5rem + 1px); }
+    #selected_products_table tbody td:nth-child(n+4):nth-child(-n+6)::before { padding-inline-end:calc(.5rem + 1px); }
+    #selected_products_table tbody td:nth-child(4)::before { content:"单价"; }
+    #selected_products_table tbody td:nth-child(5)::before { content:"数量"; }
+    #selected_products_table tbody td:nth-child(6)::before { content:"单重（kg）"; }
+    #selected_products_table tbody td:nth-child(7)::before { content:"单项总重（kg）"; }
+    #selected_products_table tbody td:nth-child(8)::before { content:"金额"; }
+    #selected_products_table .pi-product-totals tr {
+        display:grid;
+        grid-template-columns:repeat(3, minmax(0, 1fr));
+    }
+    #selected_products_table .pi-product-totals td:first-child { grid-column:1 / -1; }
+    #selected_products_table .pi-product-total { padding-inline:.25rem; }
+}
 @media(max-width:991.98px) { .pi-order-grid.order-required-grid, .pi-order-grid.pi-edit-info { grid-template-columns:repeat(2,minmax(0,1fr)); } .pi-order-grid > .mb-3 { grid-column:span 1; } }
 @media(max-width:575.98px) { .pi-order-grid.order-required-grid, .pi-order-grid.pi-edit-info { grid-template-columns:1fr; } }
