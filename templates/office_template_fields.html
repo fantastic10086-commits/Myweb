@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>可插入字段</title>
+    <style>
+        body { margin: 0; padding: .75rem; font: 14px system-ui, sans-serif; color: #212529; background: #fff; }
+        label { display: block; font-weight: 600; margin-bottom: .35rem; }
+        input, button { font: inherit; }
+        input { box-sizing: border-box; width: 100%; padding: .4rem .5rem; border: 1px solid #adb5bd; border-radius: 4px; }
+        details { border-top: 1px solid #dee2e6; padding: .5rem 0; }
+        summary { cursor: pointer; font-weight: 600; padding: .25rem 0; }
+        button { display: block; width: 100%; border: 0; border-radius: 4px; padding: .35rem .5rem; text-align: left; background: transparent; color: #124e8c; }
+        button:hover, button:focus-visible { background: #e9f2fc; cursor: pointer; }
+        #fieldStatus { min-height: 1.4em; margin: .4rem 0; color: #495057; }
+    </style>
+    <script src="{{ office_url }}/sdkjs-plugins/v1/plugins.js" defer></script>
+    <script src="{{ url_for('static', filename='office_template_fields.js', v='1') }}" defer></script>
+</head>
+<body>
+    <label for="fieldSearch">可插入字段</label>
+    <input type="search" id="fieldSearch" placeholder="搜索名称或字段代码">
+    <p id="fieldStatus" role="status">先选中单元格，再点击字段。</p>
+    {% for group, fields in field_groups.items() %}
+    <details {% if loop.first %}open{% endif %}>
+        <summary>{{ group }}</summary>
+        {% for key, label in fields %}
+        <button type="button" title="{{ '{{' ~ key ~ '}}' }}" data-field="{{ key }}" disabled>{{ label }}</button>
+        {% endfor %}
+    </details>
+    {% endfor %}
+</body>
+</html>

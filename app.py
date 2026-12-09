@@ -1675,7 +1675,8 @@ def create_app():
     @app.after_request
     def _security_headers(response):
         response.headers.setdefault('X-Content-Type-Options', 'nosniff')
-        response.headers.setdefault('X-Frame-Options', 'DENY')
+        if request.endpoint != 'template_office.field_panel' or response.status_code != 200:
+            response.headers.setdefault('X-Frame-Options', 'DENY')
         response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
         response.headers.setdefault('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
         # Cache application assets and derived product thumbnails in the
@@ -2157,11 +2158,12 @@ def _audit(action, entity_type, entity_id=None, summary='', before=None, after=N
         ip_address=(request.remote_addr or '')[:64] if has_request_context() else '',
     ))
 
-def _require_current_password():
+def _require_current_password(*, flash_error=True):
     user = get_current_user()
     password = request.form.get('current_password', '')
     if not user or not check_password_hash(user.password_hash, password):
-        flash('当前登录密码不正确。', 'danger')
+        if flash_error:
+            flash('当前登录密码不正确。', 'danger')
         return False
     return True
 
@@ -9882,8 +9884,17 @@ def document_template_list():
         'document_templates.html', templates=templates,
         packing_templates=packing_templates,
         customs_template=DocumentTemplate.query.filter_by(code=CUSTOMS_TEMPLATE_CODE).first(),
-        placeholder_groups=PLACEHOLDER_GROUPS,
+        placeholder_groups=PLACEHOLDER_GROUPS, online_office=online_office_enabled(),
     )
+
+
+def _validate_document_template_source(path, template_type):
+    if template_type == 'xlsx':
+        validate_template(path)
+    elif template_type == 'customs':
+        validate_customs_template(path)
+    else:
+        _validate_packing_template(path, template_type == 'packing_compact')
 
 
 @app.route('/document-templates/filenames', methods=['GET', 'POST'])
@@ -10014,14 +10025,7 @@ def document_template_edit(id):
         new_path = os.path.join(app.config['DOCUMENT_TEMPLATE_DIR'], new_filename)
         try:
             upload.save(new_path)
-            if template.template_type == 'xlsx':
-                validate_template(new_path)
-            elif template.template_type == 'customs':
-                validate_customs_template(new_path)
-            else:
-                _validate_packing_template(
-                    new_path, template.template_type == 'packing_compact'
-                )
+            _validate_document_template_source(new_path, template.template_type)
         except (ValueError, OSError) as exc:
             if new_path and os.path.exists(new_path):
                 os.remove(new_path)
@@ -11462,10 +11466,14 @@ def inject_globals():
 # ═══════════════════════════════════════════════════════════════════════
 
 from finance_web import register_finance_web
+from template_office import register_template_office
 register_departments(app, admin_required=admin_required, audit=_audit)
 register_online_office(app, login_required=login_required, current_user=get_current_user,
                        require_pi_access=require_pi_access, active_templates=_active_export_templates,
                        build_workbook=_build_online_export_workbook, audit=_audit)
+register_template_office(app, admin_required=admin_required, current_user=get_current_user,
+                         current_password_required=_require_current_password, template_path=_template_file_path,
+                         validate_source=_validate_document_template_source, audit=_audit)
 register_payroll(app, admin_required=admin_required, current_user=get_current_user,
                  audit=_audit, receipt_query=performance_receipts)
 register_finance_web(app, admin_required=admin_required, current_user=get_current_user, audit=_audit,

@@ -156,6 +156,68 @@ def _callback_payload():
     return payload
 
 
+def store_office_callback(draft, payload):
+    model = type(draft)
+    status = payload.get('status')
+    key = payload.get('key')
+    if key != draft.key or draft.closed:
+        return jsonify(error=0)
+    matching_save = status in (6, 7) and bool(draft.save_request) and (
+        payload.get('userdata') == draft.save_request and draft.save_state == 'pending')
+    if status not in (2, 3, 4) and not matching_save:
+        return jsonify(error=0)
+
+    update = {'updated_at': datetime.utcnow()}
+    if status in (2, 3, 4):
+        update['closed'] = True
+    if status in (2, 6):
+        url = payload.get('url')
+        try:
+            if not isinstance(url, str):
+                raise OfficeError('缺少编辑副本地址。')
+            update['workbook'] = _valid_workbook(_fetch(url))
+        except OfficeError:
+            return jsonify(error=1), 502
+        update['revision'] = model.revision + 1
+    if status in (2, 3, 6, 7) or (status == 4 and draft.save_state == 'pending'):
+        update['save_state'] = 'failed' if status in (3, 4, 7) else 'saved'
+    query = model.query.filter_by(id=draft.id, key=key, closed=False)
+    if matching_save:
+        query = query.filter_by(save_request=draft.save_request, save_state='pending')
+    query.update(update, synchronize_session=False)
+    db.session.commit()
+    return jsonify(error=0)
+
+
+def request_office_save(draft, key):
+    now = datetime.utcnow()
+    model = type(draft)
+    draft_id = draft.id
+    if draft.closed or key != draft.key:
+        db.session.rollback()
+        return jsonify(error='编辑会话已关闭，请重新打开模板。'), 409
+    if draft.save_state == 'pending' and now - draft.save_started_at < SAVE_TIMEOUT:
+        state = _revision(draft)
+        db.session.rollback()
+        return jsonify(**state)
+    nonce = uuid4().hex
+    draft.save_request, draft.save_state = nonce, 'pending'
+    draft.save_started_at = now
+    db.session.commit()
+
+    try:
+        result = _api('command', {'c': 'forcesave', 'key': key, 'userdata': nonce})
+    except OfficeError:
+        result = {}
+    code = result.get('error')
+    if code != 0:
+        state = 'saved' if code == 4 else 'failed'
+        model.query.filter_by(id=draft_id, key=key, save_request=nonce, save_state='pending').update(
+            {'save_state': state}, synchronize_session=False)
+        db.session.commit()
+    return jsonify(**_revision(db.session.get(model, draft_id)))
+
+
 def register_online_office(app, *, login_required, current_user, require_pi_access, active_templates,
                            build_workbook, audit):
     bp = Blueprint('online_office', __name__)
@@ -312,35 +374,7 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
         payload = _callback_payload()
         draft = live_draft(draft_id)
         permitted_user(draft)
-        status = payload.get('status')
-        key = payload.get('key')
-        if key != draft.key or draft.closed:
-            return jsonify(error=0)
-        matching_save = status in (6, 7) and bool(draft.save_request) and (
-            payload.get('userdata') == draft.save_request and draft.save_state == 'pending')
-        if status not in (2, 3, 4) and not matching_save:
-            return jsonify(error=0)
-
-        update = {'updated_at': datetime.utcnow()}
-        if status in (2, 3, 4):
-            update['closed'] = True
-        if status in (2, 6):
-            url = payload.get('url')
-            try:
-                if not isinstance(url, str):
-                    raise OfficeError('缺少编辑副本地址。')
-                update['workbook'] = _valid_workbook(_fetch(url))
-            except OfficeError:
-                return jsonify(error=1), 502
-            update['revision'] = OfficeExportDraft.revision + 1
-        if status in (2, 3, 6, 7) or (status == 4 and draft.save_state == 'pending'):
-            update['save_state'] = 'failed' if status in (3, 4, 7) else 'saved'
-        query = OfficeExportDraft.query.filter_by(id=draft_id, key=key, closed=False)
-        if matching_save:
-            query = query.filter_by(save_request=draft.save_request, save_state='pending')
-        query.update(update, synchronize_session=False)
-        db.session.commit()
-        return jsonify(error=0)
+        return store_office_callback(draft, payload)
 
     @bp.get('/office/export/<draft_id>/status')
     @login_required
@@ -352,31 +386,7 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
     def save(draft_id):
         db.session.connection().exec_driver_sql('BEGIN IMMEDIATE')
         draft = owned_draft(draft_id)
-        now = datetime.utcnow()
-        key = request.form.get('key')
-        if draft.closed or key != draft.key:
-            db.session.rollback()
-            return jsonify(error='编辑会话已关闭，请重新打开模板。'), 409
-        if draft.save_state == 'pending' and now - draft.save_started_at < SAVE_TIMEOUT:
-            state = _revision(draft)
-            db.session.rollback()
-            return jsonify(**state)
-        nonce = uuid4().hex
-        draft.save_request, draft.save_state = nonce, 'pending'
-        draft.save_started_at = now
-        db.session.commit()
-
-        try:
-            result = _api('command', {'c': 'forcesave', 'key': key, 'userdata': nonce})
-        except OfficeError:
-            result = {}
-        code = result.get('error')
-        if code != 0:
-            state = 'saved' if code == 4 else 'failed'
-            OfficeExportDraft.query.filter_by(id=draft_id, key=key, save_request=nonce, save_state='pending').update(
-                {'save_state': state}, synchronize_session=False)
-            db.session.commit()
-        return jsonify(**_revision(live_draft(draft_id)))
+        return request_office_save(draft, request.form.get('key'))
 
     @bp.get('/office/export/<draft_id>/output')
     @login_required

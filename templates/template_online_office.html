@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% block title %}在线编辑模板 · {{ template.name }}{% endblock %}
+{% block main_navigation %}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='pi_online_office.css', v='20261204-toolbar') }}">
+{% endblock %}
+{% block content %}
+<section class="office-workbench" id="templateOffice"
+         data-open-url="{{ url_for('template_office.open_draft', template_id=template.id) }}">
+    <header class="office-toolbar">
+        <div class="office-order">
+            <a class="btn btn-outline-secondary btn-sm text-nowrap" href="{{ url_for('document_template_list') }}">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i> 返回单据模板
+            </a>
+            <div class="office-identity">
+                <h1 class="text-truncate" title="{{ template.name }}">{{ template.name }}</h1>
+            </div>
+        </div>
+        <div class="office-actions">
+            <button type="button" class="btn btn-sm btn-primary" id="templatePublish" data-bs-toggle="modal"
+                    data-bs-target="#templatePublishModal" disabled>发布模板</button>
+        </div>
+        <div class="office-status small text-muted" id="templateStatus" role="status">正在加载模板…</div>
+    </header>
+    {% if template.template_type == 'xlsx' %}
+    <p class="small text-muted mb-2">选中单元格后，可从编辑器左侧插入字段。产品字段请放在同一行，生成单据时会按商品逐行填充。</p>
+    {% else %}
+    <p class="small text-muted mb-2">此模板按固定单元格填充数据。可调整样式及打印设置，请保留原有工作表和表头结构。</p>
+    {% endif %}
+    <div class="office-view border rounded overflow-hidden" id="templateEditorPanel">
+        <div class="office-sheet" id="templateEditorMount"></div>
+    </div>
+</section>
+
+<div class="modal fade" id="templatePublishModal" tabindex="-1" aria-labelledby="templatePublishTitle">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form id="templatePublishForm">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="templatePublishTitle">发布模板</h2>
+                    <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="关闭"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted">发布后，新生成的单据会使用这个模板。请验证当前管理员密码。</p>
+                    <label for="templatePublishPassword" class="form-label">当前密码</label>
+                    <input id="templatePublishPassword" type="password" name="current_password"
+                           class="form-control" autocomplete="current-password" required>
+                    <div class="text-danger small mt-2" id="templatePublishError" role="alert"></div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">取消</button>
+                    <button class="btn btn-primary" type="submit" id="templatePublishConfirm">确认发布</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<script src="{{ office_url }}/web-apps/apps/api/documents/api.js" defer></script>
+<script src="{{ url_for('static', filename='template_online_office.js', v='1') }}" defer></script>
+{% endblock %}
