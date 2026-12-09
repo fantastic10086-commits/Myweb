@@ -4463,7 +4463,11 @@ def fees_report():
             'paid': pi.paid,
         })
 
-    profit_status_labels = {'shortfall': '回款不足', 'incomplete_cost': '成本待完善'}
+    profit_status_labels = {
+        'shortfall': '回款不足',
+        'incomplete_cost': '成本待完善',
+        'normal': '正常订单',
+    }
     profit_status = request.args.get('profit_status', '')
     if profit_status not in profit_status_labels:
         profit_status = ''
@@ -4472,6 +4476,10 @@ def fees_report():
     elif profit_status == 'incomplete_cost':
         pi_list = [row for row in pi_list
                    if not row['procurement_confirmed'] or not row['procurement_data_complete']]
+    elif profit_status == 'normal':
+        pi_list = [row for row in pi_list
+                   if row['received_profit_rmb'] >= 0
+                   and row['procurement_confirmed'] and row['procurement_data_complete']]
 
     calculable = [row for row in pi_list if row['profit_rmb'] is not None]
     summary = {
