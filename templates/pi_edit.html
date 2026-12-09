@@ -15,7 +15,7 @@
 .sel-price::-webkit-inner-spin-button, .sel-price::-webkit-outer-spin-button,
 .sel-qty::-webkit-inner-spin-button, .sel-qty::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 </style>
-<link rel="stylesheet" href="{{ url_for('static', filename='pi_order_layout.css', v='20261204-product-toolbar') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='pi_order_layout.css', v='20261209-product-totals') }}">
 {% endblock %}
 
 {% block extra_scripts %}
@@ -86,9 +86,7 @@
             if (weightCell) weightCell.textContent = rowWeight === null ? '待补全' : rowWeight.toFixed(4);
 
         }
-        document.getElementById('orderQuantity').textContent = totalQuantity.toLocaleString('zh-CN');
-        var weightDisplay = document.getElementById('orderWeight');
-        if (weightDisplay) weightDisplay.textContent = (missingWeights ? '已知重量小计：' : '订单总净重：') + weightTotal.toFixed(4) + ' kg' + (missingWeights ? '（' + missingWeights + ' 项重量待补全）' : '');
+        updatePIProductTotals(totalQuantity, weightTotal, missingWeights, sym + total.toFixed(2));
         var shipping = signedAdjustment();
         total += shipping;
         var shippingDisplay = document.getElementById('shipping_display');
@@ -488,7 +486,7 @@
     }
 </script>
 <script src="{{ url_for('static', filename='pi_contacts.js') }}"></script>
-<script src="{{ url_for('static', filename='pi_order_layout.js') }}"></script>
+<script src="{{ url_for('static', filename='pi_order_layout.js', v='20261209-product-totals') }}"></script>
 <script src="{{ url_for('static', filename='pi_edit_export.js', v='20261202') }}"></script>
 {% endblock %}
 
@@ -584,17 +582,12 @@
                 <div class="table-responsive mt-2" id="selected_products_area">
                     <small class="text-muted d-block mb-2">按住行首手柄拖动排序。品名、规格、编码和图片仅修改当前 PI，产品库资料不变。</small>
                     <table class="table table-hover mb-0 align-middle" id="selected_products_table" style="min-width:1050px">
-                        <thead class="table-light"><tr><th>#</th><th>产品</th><th>编码</th><th class="text-end">单价</th><th style="width:80px;">数量</th><th>单重（kg）</th><th>单项总重（kg）</th><th class="text-end">金额</th><th style="width:40px;"></th></tr></thead>
+                        <thead class="table-light"><tr><th>#</th><th>产品</th><th>编码</th><th class="text-end">单价</th><th style="width:80px;">数量</th><th>单重（kg）</th><th class="text-end">单项总重（kg）</th><th class="text-end">金额</th><th style="width:40px;"></th></tr></thead>
                         <tbody></tbody>
+                        {% with lock_structure=true %}
+                            {% include '_pi_product_totals.html' %}
+                        {% endwith %}
                     </table>
-                    <div id="no_product_msg" class="text-center py-4 text-muted"><i class="bi bi-inbox"></i> 尚未选择产品，请搜索并添加。</div>
-                </div>
-                <div class="pi-product-footer border-top">
-                    <button type="button" class="btn btn-outline-primary pi-structural-control" id="add_product_bottom_btn"><i class="bi bi-plus-lg"></i> 添加产品</button>
-                    <div class="text-end fw-bold">
-                        <div>产品总数量：<span id="orderQuantity">0</span> 件</div>
-                        <div id="orderWeight"></div>
-                    </div>
                 </div>
             </div>
         </div>

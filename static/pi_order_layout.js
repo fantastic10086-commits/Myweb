@@ -1,3 +1,12 @@
+function updatePIProductTotals(quantity, weight, missingWeights, productAmount) {
+    document.getElementById('orderQuantity').textContent = quantity.toLocaleString('zh-CN');
+    document.getElementById('orderWeight').textContent = weight.toFixed(4) + ' kg';
+    document.getElementById('orderWeightMissing').textContent = missingWeights
+        ? '已知重量小计 · ' + missingWeights + ' 项待补全'
+        : '';
+    document.getElementById('orderProductAmount').textContent = productAmount;
+}
+
 // Shared compact order-information layout for creating and editing a PI.
 document.addEventListener('DOMContentLoaded', function () {
     const grid = document.querySelector('.order-required-grid, .pi-edit-info');

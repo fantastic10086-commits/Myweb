@@ -66,9 +66,17 @@ body > .container { max-width: 1320px; }
     #selected_products_table tbody td:nth-child(7)::before { content: "单项总重（kg）"; }
     #selected_products_table tbody td:nth-child(8)::before { content: "金额"; }
     #selected_products_table .pi-row-actions { justify-content: flex-end; }
+    #selected_products_table .pi-product-totals { display: block; }
+    #selected_products_table .pi-product-totals tr {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        column-gap: .5rem;
+    }
+    #selected_products_table .pi-product-totals td:first-child { grid-column: 1 / -1; }
+    #selected_products_table .pi-product-totals .pi-product-total-spacer { display: none; }
 }
 </style>
-<link rel="stylesheet" href="{{ url_for('static', filename='pi_order_layout.css', v='20261204-product-toolbar') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='pi_order_layout.css', v='20261209-product-totals') }}">
 {% endblock %}
 
 {% block extra_scripts %}
@@ -162,11 +170,10 @@ var defaultBusinessRate = {{ exchange_rate|tojson }};
             if (weightCell) weightCell.textContent = rowWeight === null ? '待补全' : rowWeight.toFixed(4);
 
         }
-        document.getElementById('orderQuantity').textContent = totalQuantity.toLocaleString('zh-CN');
-        var weightDisplay = document.getElementById('orderWeight');
-        if (weightDisplay) weightDisplay.textContent = (missingWeights ? '已知重量小计：' : '订单总净重：') + weightTotal.toFixed(4) + ' kg' + (missingWeights ? '（' + missingWeights + ' 项重量待补全）' : '');
+        var productAmount = sym + total.toFixed(2);
+        updatePIProductTotals(totalQuantity, weightTotal, missingWeights, productAmount);
         var subtotalDisplay = document.getElementById('subtotal_display');
-        if (subtotalDisplay) subtotalDisplay.textContent = sym + total.toFixed(2);
+        if (subtotalDisplay) subtotalDisplay.textContent = productAmount;
         var shipping = signedAdjustment();
         total += shipping;
         var shippingDisplay = document.getElementById('shipping_display');
@@ -795,7 +802,7 @@ document.addEventListener('DOMContentLoaded', function() {
 </script>
 
 <script src="{{ url_for('static', filename='pi_contacts.js') }}"></script>
-<script src="{{ url_for('static', filename='pi_order_layout.js', v='20261130-country') }}"></script>
+<script src="{{ url_for('static', filename='pi_order_layout.js', v='20261209-product-totals') }}"></script>
 {% endblock %}
 
 {% block content %}
@@ -898,15 +905,8 @@ document.addEventListener('DOMContentLoaded', function() {
                             <colgroup><col style="width:4%"><col style="width:25%"><col style="width:12%"><col style="width:12%"><col style="width:8%"><col style="width:10%"><col style="width:10%"><col style="width:11%"><col style="width:6%"></colgroup>
                             <thead class="table-light"><tr><th>#</th><th>产品</th><th>编码</th><th class="text-end">单价</th><th style="width:80px;">数量</th><th>单重（kg）</th><th class="text-end">单项总重（kg）</th><th class="text-end">金额</th><th style="width:40px;"></th></tr></thead>
                             <tbody></tbody>
+                            {% include '_pi_product_totals.html' %}
                         </table>
-                        <div id="no_product_msg" class="text-center py-4 text-muted"><i class="bi bi-inbox"></i> 尚未选择产品，请在上方搜索并添加。</div>
-                    </div>
-                    <div class="pi-product-footer border-top">
-                        <button type="button" class="btn btn-outline-primary" id="add_product_bottom_btn"><i class="bi bi-plus-lg"></i> 添加产品</button>
-                        <div class="text-end fw-bold">
-                            <div>产品总数量：<span id="orderQuantity">0</span> 件</div>
-                            <div id="orderWeight">订单总净重：0.0000 kg</div>
-                        </div>
                     </div>
                 </div>
             </div>

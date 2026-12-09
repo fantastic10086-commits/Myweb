@@ -1,0 +1,25 @@
+<tbody id="no_product_msg">
+    <tr><td colspan="9" class="text-center py-4 text-muted"><i class="bi bi-inbox"></i> 尚未选择产品，请搜索并添加。</td></tr>
+</tbody>
+<tfoot class="pi-product-totals">
+    <tr>
+        <td colspan="4">
+            <button type="button" class="btn btn-outline-primary{{ ' pi-structural-control' if lock_structure else '' }}" id="add_product_bottom_btn"><i class="bi bi-plus-lg"></i> 添加产品</button>
+        </td>
+        <td class="pi-product-total">
+            <div class="pi-product-total-label">产品总数量</div>
+            <strong class="text-nowrap"><span id="orderQuantity">0</span> 件</strong>
+        </td>
+        <td class="pi-product-total-spacer"></td>
+        <td class="pi-product-total text-end">
+            <div class="pi-product-total-label">订单总重量</div>
+            <strong id="orderWeight" class="text-nowrap">0.0000 kg</strong>
+            <small id="orderWeightMissing" class="d-block text-body-secondary"></small>
+        </td>
+        <td class="pi-product-total text-end">
+            <div class="pi-product-total-label">产品总金额</div>
+            <strong id="orderProductAmount" class="text-nowrap">$0.00</strong>
+        </td>
+        <td class="pi-product-total-spacer"></td>
+    </tr>
+</tfoot>
