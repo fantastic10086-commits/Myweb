@@ -3741,7 +3741,7 @@ def customer_detail(id):
                                           customer_file_count=len(active_files),
                                           follow_ups=follow_ups, suggested_date=suggested_date,
                                           customer_activity_labels=CUSTOMER_ACTIVITY_LABELS,
-                                          follow_up_pi_ids={pi.id for pi in all_pis if can_access_pi(pi)},
+                                          accessible_pi_ids={pi.id for pi in all_pis if can_access_pi(pi)},
                                           activity_time_offset=timedelta(hours=8),
                                           customer_type_label=_customer_type_label(customer),
                                           today=date.today(),

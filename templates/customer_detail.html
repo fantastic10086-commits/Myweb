@@ -127,7 +127,7 @@
                         <small class="text-muted">{{ (item.contacted_at + activity_time_offset).strftime('%Y-%m-%d %H:%M') }}{% if item.created_by %} · {{ item.created_by }}{% endif %}</small>
                     </div>
                     <div class="mt-1 text-break">{{ item.content }}</div>
-                    {% if item.pi_id in follow_up_pi_ids %}
+                    {% if item.pi_id in accessible_pi_ids %}
                     <a href="{{ url_for('pi_detail', id=item.pi_id) }}" target="_blank" rel="noopener" class="small d-inline-block mt-1">查看 PI</a>
                     {% endif %}
                     {% else %}
@@ -214,8 +214,8 @@
                                         <button type="submit" class="btn btn-sm btn-outline-info" title="复制"><i class="bi bi-copy"></i></button>
                                     </form>
                                     <button type="button" class="btn btn-sm btn-outline-primary" onclick="previewPI({{ pi.id }})">查看</button>
-                                    {% if pi.pdf_path %}
-                                    <a href="{{ url_for('pi_download', id=pi.id) }}" class="btn btn-sm btn-outline-success"><i class="bi bi-download"></i> PDF</a>
+                                    {% if pi.id in accessible_pi_ids %}
+                                    <a href="{{ url_for('pi_edit', id=pi.id) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-warning">编辑</a>
                                     {% endif %}
                                 </td>
                             </tr>
