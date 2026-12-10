@@ -17,6 +17,7 @@ from itertools import chain
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import MergedCell
+from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.drawing.image import Image as ExcelImage
 from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, TwoCellAnchor
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -601,16 +602,61 @@ def _put_image(sheet, cell, image_name, upload_dir):
         return
 
 
+def _cell_text(cell):
+    value = cell.value
+    return str(value) if isinstance(value, (str, CellRichText)) else ''
+
+
+def _apply_inline_number_font(cell, runs, position):
+    """An Excel number, date or formula uses the cell font."""
+    for run in runs:
+        size = len(str(run))
+        if position < size:
+            if isinstance(run, TextBlock):
+                font = copy.copy(cell.font)
+                for name in Font.__elements__:
+                    value = getattr(run.font, 'rFont' if name == 'name' else name)
+                    if value is not None:
+                        setattr(font, name, value)
+                cell.font = font
+            return
+        position -= size
+
+
+def _replace_rich_text(runs, matches, replacement):
+    parts = []
+
+    def append(text, run):
+        if text:
+            parts.append(TextBlock(run.font, text) if isinstance(run, TextBlock) else text)
+
+    remaining = iter(matches)
+    match = next(remaining, None)
+    offset = cursor = 0
+    for run in runs:
+        text = str(run)
+        end = offset + len(text)
+        while match is not None and match.start() < end:
+            append(text[max(0, cursor - offset):match.start() - offset], run)
+            append(replacement(match), run)
+            cursor = match.end()
+            match = next(remaining, None)
+        append(text[max(0, cursor - offset):], run)
+        offset = end
+    return CellRichText(parts)
+
+
 def _replace_cell(sheet, cell, values, upload_dir):
-    if isinstance(cell, MergedCell) or not isinstance(cell.value, str):
+    if isinstance(cell, MergedCell):
         return
-    original = cell.value
+    original = _cell_text(cell)
     matches = list(_TOKEN_RE.finditer(original))
     if not matches:
         return
     if cell.data_type == 'f':
         raise TemplateError(f'{sheet.title}!{cell.coordinate} 的公式中不能使用占位符。')
 
+    runs = cell.value if isinstance(cell.value, CellRichText) else None
     exact = _EXACT_TOKEN_RE.match(original)
     if exact:
         key = exact.group(1)
@@ -618,6 +664,8 @@ def _replace_cell(sheet, cell, values, upload_dir):
             _put_image(sheet, cell, values.get(key, ''), upload_dir)
             return
         value = values.get(key, '')
+        if runs is not None and isinstance(value, (date, int, float)):
+            _apply_inline_number_font(cell, runs, matches[0].start())
         if isinstance(value, datetime):
             cell.value = value
         elif isinstance(value, date):
@@ -628,21 +676,26 @@ def _replace_cell(sheet, cell, values, upload_dir):
             cell.value = value
             if key == 'item.unit_price':
                 cell.number_format = '#,##0.000'
-        else:
+        elif runs is None:
             _set_safe_excel_text(cell, value)
-        return
+        if runs is None or isinstance(value, (date, int, float)):
+            return
 
-    result = original
-    for match in matches:
+    def replacement(match):
         key = match.group(1)
         if key == 'item.image':
-            replacement = ''
-        else:
-            value = values.get(key, '')
-            replacement = (format(value, '.3f') if key == 'item.unit_price' and isinstance(value, (int, float))
-                           else value.strftime('%Y-%m-%d') if isinstance(value, (date, datetime)) else str(value))
-        result = result.replace(match.group(0), replacement)
-    _set_safe_excel_text(cell, result)
+            return ''
+        value = values.get(key, '')
+        if key == 'item.unit_price' and isinstance(value, (int, float)):
+            return format(value, '.3f')
+        if isinstance(value, date):
+            return value.strftime('%Y-%m-%d')
+        return '' if value is None else str(value)
+
+    if runs is None:
+        _set_safe_excel_text(cell, _TOKEN_RE.sub(replacement, original))
+    else:
+        cell.value = _replace_rich_text(runs, matches, replacement)
 
 
 def _fit_contract_text(sheet, cells=None):
@@ -652,7 +705,8 @@ def _fit_contract_text(sheet, cells=None):
         for cell in row:
             if cells is not None and cell.coordinate not in cells:
                 continue
-            if not isinstance(cell.value, str) or not cell.value:
+            text = _cell_text(cell)
+            if not text:
                 continue
             merged = next((area for area in merges if cell.coordinate in area), None)
             first_col, last_col = (merged.min_col, merged.max_col) if merged else (cell.column, cell.column)
@@ -663,7 +717,7 @@ def _fit_contract_text(sheet, cells=None):
             capacity = max(1, width / (size * 0.78))
             lines = sum(max(1, math.ceil(sum(2 if unicodedata.east_asian_width(ch) in 'WF' else 1
                                            for ch in part) / capacity))
-                        for part in cell.value.split('\n'))
+                        for part in text.split('\n'))
             needed = lines * size * 1.35 + 8
             current = sum(sheet.row_dimensions[index].height or sheet.sheet_format.defaultRowHeight or 15
                           for index in range(first_row, last_row + 1))
@@ -678,7 +732,7 @@ def _fit_contract_text(sheet, cells=None):
 def _exact_token_cells(cells, tokens):
     result = {}
     for cell in cells:
-        match = _EXACT_TOKEN_RE.match(cell.value) if isinstance(cell.value, str) else None
+        match = _EXACT_TOKEN_RE.match(_cell_text(cell))
         if match and match[1] in tokens:
             result.setdefault(match[1], []).append(cell)
     return result
@@ -725,7 +779,7 @@ def render_excel_template(template_path, pi, output_path, salesperson_info=None,
                           fit_contract_text=False, live_calculations=False):
     """Fill a trusted .xlsx layout without modifying the source workbook."""
     validate_template(template_path)
-    workbook = load_workbook(template_path, data_only=False, read_only=False, keep_links=False)
+    workbook = load_workbook(template_path, data_only=False, read_only=False, keep_links=False, rich_text=True)
     fixed_values = _fixed_values(pi, salesperson_info or {})
     details = adjustment_rows(pi)
     if len(details) > 1:
@@ -740,7 +794,7 @@ def render_excel_template(template_path, pi, output_path, salesperson_info=None,
             # Expand that row so each customer charge/discount has its own line.
             if len(details) > 1:
                 note_cell = next((cell for row in sheet.iter_rows() for cell in row
-                                  if isinstance(cell.value, str) and re.fullmatch(r'{{\s*shipping_note(?:_en|_zh)?\s*}}', cell.value.strip())), None)
+                                  if re.fullmatch(r'{{\s*shipping_note(?:_en|_zh)?\s*}}', _cell_text(cell).strip())), None)
                 if note_cell:
                     column = note_cell.column
                     expanded = _expand_item_row(sheet, note_cell.row, len(details))
@@ -755,9 +809,7 @@ def render_excel_template(template_path, pi, output_path, salesperson_info=None,
             item_rows = set()
             for row in sheet.iter_rows():
                 for cell in row:
-                    if isinstance(cell.value, str) and any(
-                        key.startswith('item.') for key in _TOKEN_RE.findall(cell.value)
-                    ):
+                    if any(key.startswith('item.') for key in _TOKEN_RE.findall(_cell_text(cell))):
                         item_rows.add(cell.row)
             if len(item_rows) > 1:
                 raise TemplateError(f'工作表“{sheet.title}”只能有一行产品明细模板行。')
@@ -784,7 +836,7 @@ def render_excel_template(template_path, pi, output_path, salesperson_info=None,
                 if row and row[0].row in expanded_set:
                     continue
                 for cell in row:
-                    if isinstance(cell.value, str) and re.search(r'{{\s*(customer_\w+|bank_\w+|shipping_address|payment_terms|price_terms|delivery_time|notes)\s*}}', cell.value):
+                    if re.search(r'{{\s*(customer_\w+|bank_\w+|shipping_address|payment_terms|price_terms|delivery_time|notes)\s*}}', _cell_text(cell)):
                         text_cells.add(cell.coordinate)
                     _replace_cell(sheet, cell, fixed_values, upload_dir)
 
@@ -828,7 +880,7 @@ def apply_system_default_page_setup(excel_path):
     settings are applied to each generated copy so both the downloaded Excel
     file and the PDF converted from it share the same page geometry.
     """
-    workbook = load_workbook(excel_path, data_only=False, read_only=False, keep_links=False)
+    workbook = load_workbook(excel_path, data_only=False, read_only=False, keep_links=False, rich_text=True)
     try:
         for sheet in workbook.worksheets:
             sheet.sheet_view.showGridLines = False
