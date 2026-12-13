@@ -3417,19 +3417,9 @@ def customer_edit(id):
         except ValueError as exc:
             flash(str(exc), 'danger')
             return _render_customer_form(customer, editing=True)
-        audit_fields = (*CUSTOMER_PROFILE_FIELDS, *CUSTOMER_CONTACT_FIELDS, 'salesperson',
+        audit_fields = (*CUSTOMER_PROFILE_FIELDS, *CUSTOMER_CONTACT_FIELDS, 'salesperson', 'image',
                         'customer_type_id', 'priority_level', 'follow_up_status', 'next_follow_up_date', 'version')
         before = _snapshot(customer, audit_fields)
-        image_file = request.files.get('image')
-        if image_file and image_file.filename:
-            new_img = _save_upload(image_file)
-            if new_img:
-                # Delete old image
-                if customer.image:
-                    old_path = os.path.join(current_app.config['UPLOAD_DIR'], customer.image)
-                    if os.path.exists(old_path):
-                        os.remove(old_path)
-                customer.image = new_img
         _apply_customer_profile(customer)
         _apply_customer_contacts(customer, contact_entries)
         if is_admin():
@@ -3459,12 +3449,25 @@ def customer_edit(id):
         if not customer.salesperson:
             flash('请选择业务员。', 'danger')
             return _render_customer_form(customer, editing=True)
+        previous_image = customer.image
+        image_file = request.files.get('image')
+        if image_file and image_file.filename:
+            new_image = _save_upload(image_file)
+            if new_image:
+                customer.image = new_image
+        elif request.form.get('remove_image') == '1':
+            customer.image = ''
         customer.version = (customer.version or 1) + 1
         promote_customer_with_deal(customer, audit=_audit)
         db.session.flush()
         _audit('update', 'customer', customer.id, f'修改客户：{customer.name}', before=before,
                after=_snapshot(customer, audit_fields))
         db.session.commit()
+        if previous_image and previous_image != customer.image:
+            try:
+                _remove_upload(previous_image)
+            except OSError:
+                current_app.logger.warning('Could not clean up previous image for customer %s', id, exc_info=True)
         flash('客户更新成功。', 'success')
         return redirect(_customer_list_return_url())
     return _render_customer_form(customer, editing=True)

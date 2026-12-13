@@ -3470,6 +3470,35 @@ class SecuritySmokeTests(unittest.TestCase):
         with application.app.app_context():
             self.assertIsNone(db.session.get(Customer, customer_id).deleted_at)
 
+    def test_customer_can_remove_saved_logo_without_deleting_profile(self):
+        self.login()
+        response = self.client.post('/customers/add', data={
+            'name': 'Customer With Logo', 'contact_person': 'Logo Contact',
+            'image': self.image_upload('logo.png'), 'csrf_token': self.token('/customers/add'),
+        })
+        self.assertEqual(response.status_code, 302)
+        with application.app.app_context():
+            customer = Customer.query.filter_by(name='Customer With Logo').one()
+            customer_id, logo, version = customer.id, customer.image, customer.version
+        edit_url = f'/customers/{customer_id}/edit'
+        logo_url = f'/uploads/{logo}'
+        self.assertEqual(self.client.get(logo_url).status_code, 200)
+        form = {'csrf_token': self.token(edit_url), 'version': version, 'remove_image': '1'}
+
+        rejected = self.client.post(edit_url, data={**form, 'name': ''})
+        self.assertIn('name="remove_image" value="1"', rejected.get_data(as_text=True))
+        self.assertEqual(self.client.get(logo_url).status_code, 200)
+
+        saved = self.client.post(edit_url, data={**form, 'name': 'Customer With Logo'})
+        self.assertEqual(saved.status_code, 302)
+        self.assertEqual(self.client.get(logo_url).status_code, 404)
+        self.assertFalse(os.path.exists(os.path.join(application.app.config['UPLOAD_DIR'], logo)))
+        with application.app.app_context():
+            customer = db.session.get(Customer, customer_id)
+            self.assertEqual(customer.image, '')
+            self.assertIsNone(customer.deleted_at)
+            self.assertEqual(customer.contact_person, 'Logo Contact')
+
     def test_stale_customer_form_cannot_overwrite_newer_data(self):
         self.login()
         with application.app.app_context():
