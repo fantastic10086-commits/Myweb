@@ -19,8 +19,9 @@
 {% endblock %}
 
 {% block extra_scripts %}
+{% include '_pi_item_image_modal.html' %}
 <script src="{{ url_for('static', filename='pi_prices.js') }}"></script>
-<script src="{{ url_for('static', filename='pi_item_images.js') }}"></script>
+<script src="{{ url_for('static', filename='pi_item_images.js', v='20261217-preview') }}"></script>
 <script src="{{ url_for('static', filename='pi_picker_quick_add.js') }}"></script>
 <script src="{{ url_for('static', filename='pi_row_drag.js', v='20261204-row-drag') }}"></script>
 <script>

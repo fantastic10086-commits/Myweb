@@ -1,10 +1,28 @@
 (function () {
     'use strict';
     const types = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif'};
+    const imageModal = document.getElementById('piItemImageModal');
+    const largeImage = document.getElementById('piItemLargeImage');
+    const imageError = document.getElementById('piItemImageError');
+
+    imageModal.addEventListener('show.bs.modal', function (event) {
+        imageError.hidden = true;
+        largeImage.hidden = false;
+        largeImage.src = event.relatedTarget.href;
+    });
+    imageModal.addEventListener('hidden.bs.modal', function () {
+        largeImage.removeAttribute('src');
+    });
+    largeImage.addEventListener('error', function () {
+        largeImage.hidden = true;
+        imageError.hidden = false;
+    });
+
     window.PIItemImages = {
         markup: function (id) {
-            return '<div class="pi-item-image border rounded p-1 text-center" tabindex="0" title="点击上传，或在此处 Ctrl+V / ⌘V 粘贴图片" style="width:78px;flex-shrink:0;">' +
-                '<img class="pi-item-image-preview" alt="产品图片" style="width:64px;height:56px;object-fit:contain;display:none;">' +
+            return '<div class="pi-item-image border rounded p-1 text-center" tabindex="0" title="在此处 Ctrl+V / ⌘V 粘贴图片" style="width:78px;flex-shrink:0;">' +
+                '<a class="pi-item-image-zoom" style="display:inline-block;cursor:zoom-in;" data-bs-toggle="modal" data-bs-target="#piItemImageModal" aria-haspopup="dialog" aria-label="放大产品图片" title="点击放大图片" hidden>' +
+                '<img class="pi-item-image-preview" alt="" style="width:64px;height:56px;object-fit:contain;"></a>' +
                 '<span class="pi-item-image-empty text-muted small">无图片</span>' +
                 '<button type="button" class="btn btn-link btn-sm p-0 d-block w-100 pi-image-pick pi-structural-control">上传/更换</button>' +
                 '<button type="button" class="btn btn-link btn-sm p-0 pi-image-reset pi-structural-control" title="恢复产品库图片">恢复</button> ' +
@@ -16,6 +34,7 @@
         mount: function (row, id, state, p) {
             const area = row.querySelector('.pi-item-image');
             const input = area.querySelector('.pi-image-file');
+            const zoom = area.querySelector('.pi-item-image-zoom');
             const preview = area.querySelector('.pi-item-image-preview');
             const empty = area.querySelector('.pi-item-image-empty');
             state.originalImage = p.originalImage || '';
@@ -34,7 +53,9 @@
                 objectUrl = state.imageFile ? URL.createObjectURL(state.imageFile) : null;
                 const image = state.imageMode === 'clear' ? '' : (state.imageMode === 'catalog' ? state.originalImage : state.img);
                 const src = objectUrl || (image ? '/uploads/thumb/' + encodeURIComponent(image) : '');
-                preview.style.display = src ? '' : 'none';
+                zoom.hidden = !src;
+                if (src) zoom.href = objectUrl || '/uploads/' + encodeURIComponent(image);
+                else zoom.removeAttribute('href');
                 empty.style.display = src ? 'none' : '';
                 if (src) preview.src = src; else preview.removeAttribute('src');
                 area.querySelector('.pi-image-mode').value = state.imageMode;
