@@ -719,6 +719,20 @@ var defaultBusinessRate = {{ exchange_rate|tojson }};
     function escHtml(s) {
         return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
+    function applyCustomerDetails(option, preserveAddress = false) {
+        const salesperson = option.dataset.sp || '';
+        const salespersonInput = document.getElementById('sp_search');
+        salespersonInput.value = salesperson;
+        document.getElementById('pi_salesperson').value = salesperson;
+        {% if not is_admin %}
+        if (salesperson) {
+            salespersonInput.readOnly = true;
+            salespersonInput.style.background = '#e9ecef';
+        }
+        {% endif %}
+        if (!preserveAddress) document.getElementById('shipping_address').value = option.dataset.address || '';
+        document.getElementById('customer_notes_display').textContent = option.dataset.notes || '—';
+    }
     function initSearchable(inputId, selectId, dropdownId) {
         var input = document.getElementById(inputId), select = document.getElementById(selectId), dropdown = document.getElementById(dropdownId);
         function render(filter) {
@@ -742,25 +756,8 @@ var defaultBusinessRate = {{ exchange_rate|tojson }};
             var item = e.target.closest('.dropdown-item');
             if (item && item.dataset.val) {
                 select.value = item.dataset.val; input.value = item.dataset.label; dropdown.classList.remove('show');
+                if (selectId === 'customer_id') applyCustomerDetails(select.selectedOptions[0]);
                 select.dispatchEvent(new Event('change', {bubbles: true}));
-                // Auto-fill salesperson and address from customer
-                var opt = select.querySelector('option[value=\"' + item.dataset.val + '\"]');
-                if (opt) {
-                    var sp = opt.getAttribute('data-sp') || '';
-                    var spInput = document.getElementById('sp_search');
-                    var spSelect = document.getElementById('pi_salesperson');
-                    if (spInput) { spInput.value = sp; }
-                    if (spSelect) { spSelect.value = sp; }
-                    {% if not is_admin %}
-                    if (spInput && sp) { spInput.readOnly = true; spInput.style.background = '#e9ecef'; }
-                    {% endif %}
-                    // Auto-fill address from customer
-                    var addr = opt.getAttribute('data-address') || '';
-                    var addrEl = document.getElementById('shipping_address');
-                    if (addrEl) { addrEl.value = addr; }
-                    var noteEl = document.getElementById('customer_notes_display');
-                    if (noteEl) { noteEl.textContent = opt.getAttribute('data-notes') || '—'; }
-                }
             }
         });
     }
@@ -1119,6 +1116,27 @@ document.addEventListener('DOMContentLoaded', function() {
 <script>
 (function() {
     var btn = document.getElementById('quickAddCustomerSubmit'), modalEl = document.getElementById('quickAddCustomerModal'), errorEl = document.getElementById('qaCustError');
+    function selectNewCustomer(customer) {
+        const select = document.getElementById('customer_id');
+        const previousAddress = select.selectedOptions[0]?.dataset.address || '';
+        const shippingAddress = document.getElementById('shipping_address').value;
+        const preserveAddress = Boolean(shippingAddress.trim()) && shippingAddress !== previousAddress;
+        const label = customer.contact_person ? customer.name + ' - ' + customer.contact_person : customer.name;
+        const option = new Option(customer.country ? label + ' (' + customer.country + ')' : label, customer.id);
+        Object.assign(option.dataset, {
+            name: customer.name,
+            sp: customer.salesperson || '',
+            country: customer.country || '',
+            address: customer.address || '',
+            notes: customer.notes || ''
+        });
+        select.add(option);
+        select.value = option.value;
+        document.getElementById('cust_search').value = option.text;
+        document.getElementById('cust_dropdown').classList.remove('show');
+        applyCustomerDetails(option, preserveAddress);
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+    }
     function clear() {
         document.getElementById('qa_cust_name').value='';
         document.getElementById('qa_cust_country').value='';
@@ -1143,7 +1161,16 @@ document.addEventListener('DOMContentLoaded', function() {
         var contactError=appendQuickCustomerContact(fd);if(contactError){errorEl.textContent=contactError;errorEl.classList.remove('d-none');btn.disabled=false;btn.innerHTML='<i class="bi bi-check-lg"></i> 添加客户';return;}
         fetch('{{ url_for("api_customer_add") }}',{method:'POST',body:fd})
         .then(function(r){return r.json();})
-        .then(function(d){if(d.success){clear();bootstrap.Modal.getInstance(modalEl).hide();window.location.reload();}else{errorEl.textContent=d.error||'操作失败。';errorEl.classList.remove('d-none');}})
+        .then(function(d) {
+            if (!d.success) {
+                errorEl.textContent = d.error || '操作失败。';
+                errorEl.classList.remove('d-none');
+                return;
+            }
+            selectNewCustomer(d.customer);
+            clear();
+            bootstrap.Modal.getInstance(modalEl).hide();
+        })
         .catch(function(){errorEl.textContent='网络错误。';errorEl.classList.remove('d-none');})
         .finally(function(){btn.disabled=false;btn.innerHTML='<i class="bi bi-check-lg"></i> 添加客户';});
     });
