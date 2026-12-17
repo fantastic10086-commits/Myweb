@@ -40,6 +40,10 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         if (input.tagName === 'TEXTAREA') input.rows = 2;
     });
+    // Keep currency-specific fields below the regular rows when they appear.
+    const referenceRates = grid.querySelector('#eur-rate-fields');
+    if (referenceRates) grid.appendChild(referenceRates);
+
     // Preserve the existing editor's bank snapshot control in an optional disclosure.
     const bank = document.getElementById('bank_info');
     const bankField = bank && bank.closest('.mb-3');
