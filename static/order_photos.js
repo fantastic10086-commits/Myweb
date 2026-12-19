@@ -80,10 +80,14 @@
     get('orderPhotosSummary').textContent = ''; get('orderPhotosTitle').textContent = '订单归档照片';
     status(''); controls();
   }
-  document.querySelectorAll('[data-order-photos]').forEach(button => button.addEventListener('click', () => {
-    reset(); orderId = button.dataset.orderPhotos;
-    bootstrap.Modal.getOrCreateInstance(modal).show(); loadPage();
-  }));
+  function bindPhotos() {
+    document.querySelectorAll('[data-order-photos]').forEach(button => button.addEventListener('click', () => {
+      reset(); orderId = button.dataset.orderPhotos;
+      bootstrap.Modal.getOrCreateInstance(modal).show(); loadPage();
+    }));
+  }
+  bindPhotos();
+  document.getElementById('orderResults')?.addEventListener('ordersupdated', bindPhotos);
   modal.addEventListener('hidden.bs.modal', reset);
   get('orderPhotosMore').addEventListener('click', loadPage);
   get('orderPhotosRetry').addEventListener('click', loadPage);

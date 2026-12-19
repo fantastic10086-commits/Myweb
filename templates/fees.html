@@ -81,7 +81,10 @@ function addExpense() {
         .then(function(r) { return r.json(); })
         .then(function(d) {
             if (d.success) {
-                location.reload();
+                bootstrap.Modal.getInstance(document.getElementById('expenseModal')).hide();
+                btn.disabled = false;
+                btn.textContent = '保存';
+                orderSync.changed(currentPiId);
             } else {
                 alert(d.error || '保存失败。');
                 btn.disabled = false;
@@ -94,12 +97,12 @@ function addExpense() {
             btn.innerHTML = '<i class="bi bi-check-lg"></i> 保存';
         });
 }
-function deleteExpense(id) {
+function deleteExpense(id, piId) {
     if (!confirm('确定删除该费用吗？')) return;
     fetch('/api/expenses/' + id, {method: 'DELETE'})
         .then(function(r) { return r.json(); })
         .then(function(d) {
-            if (d.success) location.reload();
+            if (d.success) orderSync.changed(piId);
             else alert(d.error || '删除失败。');
         });
 }
@@ -111,7 +114,7 @@ function deleteExpense(id) {
     <div class="col">
         <h2><i class="bi bi-graph-up-arrow me-2"></i>利润表 <span class="badge bg-warning text-dark fs-6 align-middle">管理员专属</span></h2>
         <p class="text-muted mb-2">同时查看订单约定金额与实际回款；所有汇总统一折算为人民币。</p>
-        <div class="alert alert-primary py-2 mb-0 small">
+        <div id="profitStatus" data-order-summary class="alert alert-primary py-2 mb-0 small">
             <i class="bi bi-info-circle me-1"></i>
             <strong>{{ summary.total_count }} 份有回款 PI，均计入当前结余</strong>；
             {% if summary.pending_count %}<strong>{{ summary.pending_count }} 份成本待完善</strong>{% else %}采购成本已完善{% endif %}。
@@ -124,6 +127,7 @@ function deleteExpense(id) {
 {% set filtered_count = pagination.total %}
 {% include '_pi_report_filters.html' %}
 
+<div id="orderResults">
 <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3 mb-3">
     <div class="col">
         <div class="card border-primary profit-summary-card">
@@ -257,7 +261,7 @@ function deleteExpense(id) {
                                                 {% for e in p.expense_lines %}
                                                 <div class="profit-muted d-flex justify-content-between gap-2 ms-2">
                                                     <span>· {{ e.category }}{% if e.note %}（{{ e.note }}）{% endif %}{% if e.has_attachment %}<a href="{{ url_for('expense_attachment', id=e.id) }}" target="_blank" rel="noopener" class="ms-1 text-decoration-none"><i class="bi bi-paperclip"></i>查看凭证</a>{% endif %}</span>
-                                                    <span class="text-nowrap">{{ e.symbol }}{{ '%.2f'|format(e.amount) }}{% if e.currency != 'RMB' %} ≈ ¥{{ '%.2f'|format(e.amount_rmb) }}{% endif %}<a href="javascript:void(0)" onclick="deleteExpense({{ e.id }})" class="text-danger ms-1" title="删除费用"><i class="bi bi-x-circle"></i></a></span>
+                                                    <span class="text-nowrap">{{ e.symbol }}{{ '%.2f'|format(e.amount) }}{% if e.currency != 'RMB' %} ≈ ¥{{ '%.2f'|format(e.amount_rmb) }}{% endif %}<a href="javascript:void(0)" onclick="deleteExpense({{ e.id }}, {{ p.id }})" class="text-danger ms-1" title="删除费用"><i class="bi bi-x-circle"></i></a></span>
                                                 </div>
                                                 {% else %}
                                                 <div class="profit-muted ms-2">暂无业务员登记的真实成本。</div>
@@ -293,6 +297,8 @@ function deleteExpense(id) {
     <summary class="fw-semibold">查看计算口径</summary>
     <div class="mt-2">订单总金额 = 产品收入 + 客户费用/折扣；累计实收金额 = 累计实收金额− 已发生收款手续费；订单真实成本 = 采购产品成本 + 供应商采购运费 + 业务员登记的真实成本；回款结余 = 累计实收金额 − 整单已登记实际成本。订单口径预计利润继续按订单总金额计算。美元按各 PI 保存的本单业务汇率折算成人民币，所有有回款订单均计入回款结余汇总；成本待完善时结余并非最终利润。</div>
 </details>
+{% include '_order_page.html' %}
+</div>
 
 <div class="modal fade" id="expenseModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
@@ -347,5 +353,5 @@ function deleteExpense(id) {
         </div>
     </div>
 </div>
-{% include '_order_page.html' %}
+
 {% endblock %}

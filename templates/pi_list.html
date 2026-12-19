@@ -111,6 +111,7 @@
 
 {% include '_pi_filters_classic.html' %}
 
+<div id="orderResults">
 <div class="card">
     <div class="card-body p-0">
         {{ mobile_sort('pi') }}
@@ -175,7 +176,7 @@
                                 {% set procurement_state = 'complete' if pi.procurement_is_complete else ('partial' if pi.procurements else 'pending') %}
                                 {% set procurement_text = '采购完成' if pi.procurement_is_complete else ('部分采购' if pi.procurements else '未采购') %}
                                 {% if is_admin and pi.procurement_allowed %}
-                                <a role="listitem" href="{{ url_for('procurement_page', pi_id=pi.id, readonly=1 if pi.procurement_confirmed or pi.shipping_completed else 0) }}"
+                                <a role="listitem" href="{{ url_for('procurement_page', pi_id=pi.id, return_to=request.full_path, readonly=1 if pi.procurement_confirmed or pi.shipping_completed else 0) }}"
                                    class="pi-list-workflow-stage is-{{ procurement_state }} is-action"
                                    title="{{ procurement_text }}；点击{{ '查看' if pi.procurement_confirmed or pi.shipping_completed else '处理' }}采购单">
                                 {% else %}
@@ -243,6 +244,7 @@
                                     <li>
                                         <form action="{{ url_for('pi_delete', id=pi.id) }}" method="post"
                                               onsubmit='return typedPIConfirm(this, {{ pi.pi_number|tojson }});'>
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                             <input type="hidden" name="confirm_value">
                                             <button type="submit" class="dropdown-item text-danger">
                                                 <i class="bi bi-trash"></i>删除 PI
@@ -268,12 +270,13 @@
         {% endif %}
     </div>
 </div>
-
 {% include '_order_page.html' %}
+</div>
+
 {% include 'order_photos_modal.html' %}
-<script src="{{ url_for('static', filename='order_photos.js', v='20261012-1') }}" defer></script>
+<script src="{{ url_for('static', filename='order_photos.js', v='20261219') }}" defer></script>
 <script src="{{ url_for('static', filename='pi_pdf_preview.js') }}" defer></script>
-<script src="{{ url_for('static', filename='payment_edit.js', v='20261124-full') }}" defer></script>
+<script src="{{ url_for('static', filename='payment_edit.js', v='20261219') }}" defer></script>
 <script src="{{ url_for('static', filename='payment_history.js', v='20261124-full') }}" defer></script>
 <div class="modal fade" id="piPreviewModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-xl"><div class="modal-content">
@@ -340,6 +343,6 @@ function typedPIConfirm(form, piNumber) {
 <script src="{{ url_for('static', filename='payment_panel.js', v='20261124-full') }}"></script>
 <script src="{{ url_for('static', filename='payment_live_check.js', v='20261204-first-submit') }}"></script>
 
-<script src="{{ url_for('static', filename='dispatch.js', v='customs-entry-shipping-notice') }}"></script>
+<script src="{{ url_for('static', filename='dispatch.js', v='20261219') }}"></script>
 
 {% endblock %}

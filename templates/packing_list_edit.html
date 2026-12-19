@@ -77,6 +77,7 @@
 {% endblock %}
 
 {% block content %}
+<div id="packingEditor">
 {% if pi.advance_payment_required %}
 <div class="alert {{ 'alert-warning' if pi.advance_shipping_blocked else 'alert-success' }}">
     凭水单提前采购 · {{ '尾款未付清，禁止发货。必须累计实际回款达到订单总额后才可发货。' if pi.advance_shipping_blocked else '实际回款已付清，可按正常流程登记发货。' }}
@@ -85,7 +86,7 @@
 <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
     <div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
-            <a href="{{ return_to or url_for('packing_list_index') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> {{ '返回 PI 列表' if return_to else '返回' }}</a>
+            <a href="{{ return_to or url_for('packing_list_index') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> {{ '返回 PI 列表' if from_pi else '返回' }}</a>
             <h2 class="mb-0"><i class="bi bi-box-seam me-2"></i>装箱单</h2>
             {% if packing_list and packing_list.is_completed %}<span class="badge bg-success">装箱单已完成</span>
             {% elif packing_batch and packing_batch.status == 'shipped' %}<span class="badge bg-primary">本批已发货</span>
@@ -410,12 +411,13 @@
     </div>
 </div>
 {% endif %}
+</div>
 {% endblock %}
 
 {% block extra_scripts %}
-{% if packing_list %}
 <script>
-(() => {
+function initPackingExports() {
+    if (!document.getElementById('fullExportModal')) return;
     const fullModal = document.getElementById('fullExportModal');
     const fullTriggers = [...document.querySelectorAll('.full-export-trigger')];
     const fullBatchChecks = [...fullModal.querySelectorAll('.full-export-batch')];
@@ -520,9 +522,9 @@
         downloadLink.remove();
     });
     showCompactBatch();
-})();
+}
+initPackingExports();
 </script>
-{% endif %}
 {% if can_edit %}
 <script>
 (() => {
@@ -1060,6 +1062,8 @@
         if (action === 'complete' && !confirm(completesPackingList()
             ? '确认整单的产品、数量和箱数均已核对，完成装箱单吗？'
             : '确认本批次的产品、数量和箱数均已核对吗？')) return;
+        const currentEditor = document.getElementById('packingEditor');
+        currentEditor.inert = true;
         const buttons=[...document.querySelectorAll('.packing-save')]; buttons.forEach(button=>button.disabled=true);
         alertBox.classList.add('d-none');
         try {
@@ -1072,9 +1076,27 @@
             [...expandedBoxes].forEach(index => { if (index >= boxes.length) expandedBoxes.delete(index); });
             if (selectedTargetBox !== null && !expandedBoxes.has(selectedTargetBox)) selectedTargetBox = null;
             showAlert(result.message,'success'); renderBoxes();
-            if(action==='complete') setTimeout(()=>window.location.reload(),500);
+            orderSync.changed({{ pi.id }});
+            if (action === 'complete') {
+                const url = new URL(location.href);
+                url.searchParams.delete('edit');
+                url.searchParams.set('batch', data.batch_id);
+                const editor = document.getElementById('packingEditor');
+                editor.inert = true;
+                try {
+                    const doc = await orderSync.read(url);
+                    const next = doc.getElementById('packingEditor');
+                    if (!next || next.querySelector('#packingData')) throw Error();
+                    window.removeEventListener('resize', positionTransferPanel);
+                    editor.replaceWith(next);
+                    history.replaceState(history.state, '', url);
+                    initPackingExports();
+                } catch (_) {
+                    location.replace(url);
+                }
+            }
         } catch(error) { showAlert(error.message || '保存失败，请稍后重试。'); }
-        finally { buttons.forEach(button=>button.disabled=false); }
+        finally { currentEditor.inert = false; buttons.forEach(button=>button.disabled=false); }
     }
 
     targetBoxSelect.addEventListener('change', () => {

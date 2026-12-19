@@ -77,6 +77,7 @@
     </div>
 </div>
 
+<div id="orderResults">
 <div class="card">
     <div class="card-body p-0">
         {{ mobile_sort('packing', false) }}
@@ -117,7 +118,7 @@
                         </td>
                         <td class="text-end text-nowrap">
                             {% if (pi.received_amount or 0) > 0 %}
-                            <a href="{{ url_for('packing_list_detail', pi_id=pi.id) }}" class="btn btn-sm btn-outline-primary">
+                            <a href="{{ url_for('packing_list_detail', pi_id=pi.id, return_to=request.full_path) }}" class="btn btn-sm btn-outline-primary">
                                 {% if pi.packing_list and pi.packing_list.is_completed %}
                                 <i class="bi bi-eye"></i> 预览
                                 {% elif pi.packing_list %}
@@ -127,7 +128,7 @@
                                 {% endif %}
                             </a>
                             {% elif pi.packing_list %}
-                            <a href="{{ url_for('packing_list_detail', pi_id=pi.id) }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-eye"></i> 查看</a>
+                            <a href="{{ url_for('packing_list_detail', pi_id=pi.id, return_to=request.full_path) }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-eye"></i> 查看</a>
                             {% elif (pi.received_amount or 0) <= 0 %}
                             <span class="text-muted small">待回款</span>
                             {% else %}
@@ -158,6 +159,8 @@
     </div>
 </div>
 {% include '_order_page.html' %}
+</div>
+
 <div class="modal fade" id="packingQuickExport" tabindex="-1" aria-labelledby="packingQuickTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <form class="modal-content" method="get">

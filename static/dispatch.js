@@ -3,10 +3,6 @@ var currentExpensePiId = null;
 var currentExpensePiNumber = '';
 var currentCustomsPiId = null;
 var currentShippingPiId = null;
-var dispatchChanged = false;
-document.getElementById('customsModal').addEventListener('hidden.bs.modal', function() {
-    if (dispatchChanged) window.location.reload();
-});
 var dispatchDirty = false, dispatchBusy = false, dispatchPending = null;
 var dispatchVersion = null, dispatchShipping = null, dispatchEditing = false;
 var dispatchBatchId = null, dispatchNewBatch = false, dispatchBatch = null;
@@ -153,7 +149,7 @@ async function saveDispatch(complete, next, confirmNoExpenses) {
         }
         var savedAction = JSON.parse(form.get('payload'));
         dispatchPending = null;
-        dispatchChanged = true;
+        window.orderSync.changed(currentCustomsPiId);
         dispatchDirty = false;
         setShippingImage(null);
         renderShippingRecord(result, savedAction.new_batch ? 'latest' : savedAction.batch_id);
@@ -335,7 +331,7 @@ async function revertShippingRecord() {
         });
         var data = await response.json();
         if (!response.ok || !data.success) throw new Error(data.error || '撤销失败，请刷新核对。');
-        dispatchChanged = true;
+        window.orderSync.changed(currentCustomsPiId);
         renderShippingRecord(data, dispatchBatchId);
         document.getElementById('dispatchSaveMessage').textContent = '本批已撤销，其他批次和归档图片保留。';
     } catch (error) { shippingError(error.message); }
@@ -563,7 +559,7 @@ function deleteExpenseFromPIList(expenseId) {
             if (!result.ok || !result.data.success) throw new Error(result.data.error || '删除失败。');
             document.getElementById('expenseModalSuccess').textContent = '真实成本记录已删除。';
             document.getElementById('expenseModalSuccess').classList.remove('d-none');
-            dispatchChanged = true;
+            window.orderSync.changed(currentCustomsPiId);
             if (result.data.dispatch && dispatchShipping) {
                 Object.assign(dispatchShipping, result.data.dispatch);
                 dispatchVersion = result.data.dispatch.version;

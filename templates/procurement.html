@@ -4,13 +4,8 @@
 {% block extra_scripts %}
 <script>
 var piId = {{ pi.id }};
-var supplierInfo = {{ suppliers|tojson|safe }};
-var existing = {{ existing|tojson|safe if existing else '{}' }};
-var piProductSubtotal = {{ pi.product_subtotal }};
-var piCurrency = {{ pi.currency|tojson }};
-var savedExchangeRate = {{ pi_exchange_rate }};
-var previewPiNumber = {{ pi.pi_number|tojson }};
-var previewSalesperson = {{ pi.salesperson|tojson }};
+var supplierInfo, existing, piProductSubtotal, piCurrency, savedExchangeRate, previewPiNumber, previewSalesperson, procurementVersion;
+var supplierListeners = new AbortController();
 var activeProcurementFilter = 'all';
 
 function supplierSearchOptions(select, query) {
@@ -89,8 +84,8 @@ function installSupplierSearch(select, index) {
         input.setAttribute('aria-activedescendant', buttons[active].id); buttons[active].scrollIntoView({block: 'nearest'});
     });
     select.addEventListener('change', function() { syncSupplierSearch(select); });
-    window.addEventListener('resize', close);
-    document.addEventListener('scroll', function(event) { if (!menu.contains(event.target)) close(); }, true);
+    window.addEventListener('resize', close, {signal:supplierListeners.signal});
+    document.addEventListener('scroll', function(event) { if (!menu.contains(event.target)) close(); }, {capture:true, signal:supplierListeners.signal});
 }
 
 function numericValue(elementId) {
@@ -392,6 +387,7 @@ function persistProcurement(draft) {
     }).then(function(response) {
         return response.json().then(function(data) {
             if (!response.ok || !data.success) throw new Error(data.error || '保存采购数据失败。');
+            orderSync.changed(piId);
             return data;
         });
     });
@@ -429,6 +425,7 @@ function confirmProcurement() {
     var button = document.getElementById('confirmBtn');
     button.disabled = true;
     button.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>正在保存并确认……';
+    document.getElementById('procurementEditor').inert = true;
     persistProcurement(false)
         .then(function() {
             return fetch('/api/procurement/' + piId + '/confirm', {method: 'POST'});
@@ -436,10 +433,11 @@ function confirmProcurement() {
         .then(function(response) {
             return response.json().then(function(data) {
                 if (!response.ok || !data.success) throw new Error(data.error || '确认采购失败。');
-                window.location.reload();
+                return refreshProcurement();
             });
         })
         .catch(function(error) {
+            document.getElementById('procurementEditor').inert = false;
             alert(error.message || '保存或确认失败。');
             button.innerHTML = '<i class="bi bi-check-lg"></i> 确认采购完成';
             updateConfirmState();
@@ -450,10 +448,10 @@ function changeShippingPause(action) {
     if (!confirm(action === 'pause' ? '暂停发货并修改采购？原发货日期、物流单号、备注和图片全部保留。' : '确认恢复原发货记录？')) return;
     fetch('/api/procurement/' + piId + '/shipping-pause', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({action:action, version:{{ pi.version or 1 }}})
+        body:JSON.stringify({action:action, version:procurementVersion})
     }).then(function(response) { return response.json().then(function(data) {
         if (!response.ok || !data.success) throw new Error(data.error || '操作失败');
-        window.location.reload();
+        return refreshProcurement();
     }); }).catch(function(error) { alert(error.message); });
 }
 
@@ -463,7 +461,7 @@ function enableEditing() {
         .then(function(response) {
             return response.json().then(function(data) {
                 if (!response.ok || !data.success) throw new Error(data.error || '取消确认失败。');
-                window.location.reload();
+                return refreshProcurement();
             });
         })
         .catch(function(error) { alert(error.message || '网络错误，请稍后重试。'); });
@@ -694,7 +692,30 @@ function openProcurementPreview() {
     bootstrap.Modal.getOrCreateInstance(document.getElementById('procurementPreviewModal')).show();
 }
 
-document.addEventListener('DOMContentLoaded', function() {
+async function refreshProcurement() {
+    orderSync.changed(piId);
+    const editor = document.getElementById('procurementEditor');
+    editor.inert = true;
+    try {
+        const doc = await orderSync.read(location.href);
+        const next = doc.getElementById('procurementEditor');
+        const attachments = document.getElementById('procAttachments');
+        if (attachments) next.querySelector('#procAttachments').replaceWith(attachments);
+        supplierListeners.abort();
+        supplierListeners = new AbortController();
+        document.querySelectorAll('.supplier-search-results').forEach(menu => menu.remove());
+        editor.replaceWith(next);
+        initProcurement();
+    } catch (_) {
+        alert('操作已成功，采购状态读取失败，请刷新页面核对。');
+    }
+}
+document.addEventListener('DOMContentLoaded', initProcurement);
+function initProcurement() {
+    const state = JSON.parse(document.getElementById('procurementState').textContent);
+    ({supplierInfo, existing, piProductSubtotal, piCurrency, savedExchangeRate,
+        previewPiNumber, previewSalesperson, procurementVersion} = state);
+    activeProcurementFilter = 'all';
     document.getElementById('itemsTable').addEventListener('keydown', function(event) {
         if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229
                 || event.ctrlKey || event.altKey || event.metaKey
@@ -738,12 +759,14 @@ document.addEventListener('DOMContentLoaded', function() {
     if (rate) rate.addEventListener('input', updateCalculations);
     document.querySelectorAll('.proc-supplier, #procBulkSupplier').forEach(installSupplierSearch);
     updateCalculations();
-});
+}
 </script>
 <script src="{{ url_for('static', filename='procurement_attachments.js', v='20261120') }}"></script>
 {% endblock %}
 
 {% block content %}
+<div id="procurementEditor">
+<script type="application/json" id="procurementState">{{ dict(supplierInfo=suppliers, existing=existing, piProductSubtotal=pi.product_subtotal, piCurrency=pi.currency, savedExchangeRate=pi_exchange_rate, previewPiNumber=pi.pi_number, previewSalesperson=pi.salesperson, procurementVersion=pi.version or 1)|tojson }}</script>
 {% if pi.advance_payment_required %}
 <div class="alert {{ 'alert-warning' if pi.advance_shipping_blocked else 'alert-success' }}">
     凭水单提前采购 · {{ '尾款未付清，禁止发货。必须累计实际回款达到订单总额后才可发货。' if pi.advance_shipping_blocked else '实际回款已付清，可按正常流程登记发货。' }}
@@ -807,7 +830,7 @@ document.addEventListener('DOMContentLoaded', function() {
     <div class="card-body py-2">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div class="d-flex align-items-center flex-wrap gap-2">
-                <a href="{{ url_for('procurement_select') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> 返回</a>
+                <a href="{{ return_to or url_for('procurement_select') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> 返回</a>
                 <a href="{{ url_for('pi_detail', id=pi.id) }}" target="_blank" rel="noopener" class="badge bg-primary text-decoration-none fs-6" title="查看原始 PI">{{ pi.pi_number }} <i class="bi bi-box-arrow-up-right small"></i></a>
                 <strong>{{ pi.customer.name if pi.customer else '—' }}</strong>
                 <span class="text-muted">{{ pi.issue_date }}</span>
@@ -1049,6 +1072,7 @@ document.addEventListener('DOMContentLoaded', function() {
     </div>
 </div>
 
+</div>
 <div class="modal fade" id="procurementPreviewModal" tabindex="-1" aria-labelledby="procurementPreviewModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content">

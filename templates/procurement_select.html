@@ -85,6 +85,7 @@
 {% set filtered_count = pagination.total %}
 {% include '_pi_report_filters.html' %}
 
+<div id="orderResults">
 <div class="card">
     <div class="card-body p-0">
         {{ mobile_sort('procurement') }}
@@ -153,11 +154,11 @@
                         <td data-label="业务员" class="proc-salesperson-cell">{{ p.salesperson }}</td>
                         <td data-label="操作" class="text-end proc-action-cell">
                             {% if p.id in pi_complete %}
-                            <a href="{{ url_for('procurement_page', pi_id=p.id) }}" class="btn btn-sm btn-outline-secondary">
+                            <a href="{{ url_for('procurement_page', pi_id=p.id, return_to=request.full_path) }}" class="btn btn-sm btn-outline-secondary">
                                 <i class="bi bi-check-lg"></i> 查看采购
                             </a>
                             {% else %}
-                            <a href="{{ url_for('procurement_page', pi_id=p.id) }}" class="btn btn-sm btn-outline-primary">
+                            <a href="{{ url_for('procurement_page', pi_id=p.id, return_to=request.full_path) }}" class="btn btn-sm btn-outline-primary">
                                 <i class="bi bi-cart-plus"></i> {% if status == '部分采购' %}继续采购{% else %}开始采购{% endif %}
                             </a>
                             {% endif %}
@@ -176,4 +177,6 @@
     </div>
 </div>
 {% include '_order_page.html' %}
+</div>
+
 {% endblock %}

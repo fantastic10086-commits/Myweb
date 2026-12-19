@@ -197,6 +197,11 @@
                 var isPage = modal && modal.dataset.page === 'true';
                 state.close();
                 if (window.finishPaymentEditSave) window.finishPaymentEditSave();
+                if (window.orderSync && window.viewPayments) {
+                    window.orderSync.changed(piId);
+                    window.viewPayments(piId);
+                    return;
+                }
                 if (!isPage) {
                     try { sessionStorage.setItem('reopenPaymentPi', String(piId)); } catch (_) {}
                 }

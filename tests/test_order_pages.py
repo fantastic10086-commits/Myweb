@@ -43,6 +43,9 @@ class OrderPages(unittest.TestCase):
                     self.assertNotIn('page=', context['sort_urls']['pi_number'])
                 if path == '/pi/list':
                     self.assertEqual(context['filtered_totals'], {'RMB': 5151})
+                background = h.client.get(path, query_string={'page': 1},
+                                          headers={'X-Order-Refresh': '1'})
+                self.assertEqual(background.status_code, 200)
                 self.assertEqual(parse_qs(urlsplit(h.client.get(path).location).query)['page'], ['2'])
                 h.client.get(path, query_string=dict(params, page=999))
                 self.assertEqual(call.call_args.kwargs['pagination']['page'], 3)

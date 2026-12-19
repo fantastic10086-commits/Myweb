@@ -2849,11 +2849,12 @@ def index():
     product_count = Product.query.filter(Product.active.is_(True)).count()
     pi_q = filter_by_user(PI.query, PI, 'salesperson')
     pi_count = pi_q.count()
-    recent_candidates = pi_q.options(joinedload(PI.customer)).all()
+    recent_candidates = pi_q.with_entities(PI.id, PI.created_at, PI.updated_at).all()
     recent_updates = effective_order_updates(recent_candidates)
     recent_pis = sorted(recent_candidates,
                         key=lambda pi: (recent_updates.get(pi.id) or datetime.min, pi.id),
                         reverse=True)[:5]
+    recent_pis = _load_order_page(pi_q.options(joinedload(PI.customer)), recent_pis)
     return render_template('index.html',
                            customer_count=customer_count,
                            product_count=product_count,
@@ -6797,6 +6798,7 @@ def pi_create():
         _record_customer_activity(pi.customer_id, 'pi_created',
                                   f'{pi.pi_number} 已创建 · 开单金额 {pi.currency} {pi.grand_total:,.2f}', pi_id=pi.id)
         db.session.commit()
+        session['order_changed'] = pi.id
         flash(f'PI {pi_number} 已创建并生成 PDF。', 'success')
         return redirect(url_for('pi_detail', id=pi.id))
 
@@ -7429,6 +7431,18 @@ def packing_list_index():
     )
 
 
+def _order_list_return(endpoint):
+    try:
+        source = urllib.parse.urlsplit(request.args.get('return_to', ''))
+    except ValueError:
+        return None
+    if source.scheme or source.netloc or source.path != url_for(endpoint):
+        return None
+    params = urllib.parse.parse_qs(source.query, keep_blank_values=True)
+    allowed = {k: v for k, v in params.items() if k in LIST_FILTERS[endpoint]}
+    return url_for(endpoint, **(allowed or {'page': 1}))
+
+
 def _packing_return_to_pi_list(pi_id, source_url=None):
     try:
         source = urllib.parse.urlsplit(request.args.get('return_to', '') if source_url is None else source_url)
@@ -7503,6 +7517,7 @@ def packing_list_detail(pi_id):
     batch = _packing_selected_batch(packing_list, request.args.get('batch'))
     has_payment = (pi.received_amount or 0) > 0
     return_to = _packing_return_to_pi_list(pi_id)
+    packing_return = _order_list_return('packing_list_index')
     if packing_list is None and not has_payment and not return_to:
         flash('PI 尚未回款，不能创建装箱单。', 'warning')
         return redirect(url_for('packing_list_index'))
@@ -7528,7 +7543,7 @@ def packing_list_detail(pi_id):
     } if not edit_mode else None
     return render_template(
         'packing_list_edit.html', pi=pi, packing_list=packing_list,
-        packing_batch=batch, packing_data=data, can_edit=edit_mode, return_to=return_to,
+        packing_batch=batch, packing_data=data, can_edit=edit_mode, return_to=return_to or packing_return, from_pi=bool(return_to),
         preview_totals=preview_totals,
     )
 
@@ -7562,10 +7577,11 @@ def packing_batch_create(pi_id):
     packing_list.status = 'draft'
     packing_list.updated_by = user.username
     db.session.commit()
+    session['order_changed'] = pi.id
     flash(f'已创建第 {next_no} 批发货，请填写本批信息并装箱。', 'success')
     return redirect(url_for(
         'packing_list_detail', pi_id=pi.id, batch=batch.id, show_batch=1,
-        return_to=_packing_return_to_pi_list(pi_id),
+        return_to=_packing_return_to_pi_list(pi_id) or _order_list_return('packing_list_index'),
     ))
 
 
@@ -8523,6 +8539,7 @@ def pi_toggle_paid(id):
         task_id = _dingtalk_create_task(executor_ids, task_subject, task_desc)
 
     remaining = max(0, pi.grand_total - total_paid)
+    session['order_changed'] = pi.id
     flash(f'回款 {sym}{amount:,.2f}（手续费 {sym}{fee:,.2f}）已登记至“{receiving_account.name}”，剩余 {sym}{remaining:,.2f}。', 'success')
     return redirect(payment_return_to or request.referrer or url_for('pi_list'))
 
@@ -8553,6 +8570,7 @@ def payment_delete(id, pid):
                                      'receiving_account_name', 'receiving_account_currency', 'attachment',
                                      'deleted_at']))
     db.session.commit()
+    session['order_changed'] = pi.id
     flash('回款已移入回收站；采购、装箱、报关和发货记录均未修改。', 'info')
     return redirect(request.referrer or url_for('pi_list'))
 
@@ -8944,6 +8962,7 @@ def pi_delete(id):
     _audit('soft_delete', 'pi', pi.id, f'将 PI {pi.pi_number} 移入回收站', before=before,
            after=_snapshot(pi, ['pi_number', 'customer_id', 'salesperson', 'total_amount', 'received_amount', 'deleted_at']))
     db.session.commit()
+    session['order_changed'] = pi.id
     flash('PI 已移入回收站。', 'success')
     return redirect(url_for('pi_list'))
 
@@ -9028,6 +9047,7 @@ def pi_copy(id):
     _record_customer_activity(new_pi.customer_id, 'pi_created',
                               f'{new_pi.pi_number} 由 {original.pi_number} 复制生成', pi_id=new_pi.id)
     db.session.commit()
+    session['order_changed'] = new_pi.id
     flash(f'已从 {original.pi_number} 复制生成 {pi_number}，现在可以编辑。', 'success')
     return redirect(url_for('pi_edit', id=new_pi.id))
 
@@ -9503,6 +9523,7 @@ def pi_edit(id):
             summary += f'（下游解锁原因：{change_reason[:120]}）'
         _audit('update', 'pi', pi.id, summary, before=before, after=after)
         db.session.commit()
+        session['order_changed'] = pi.id
         flash(f'PI {pi.pi_number} 已更新并重新生成 PDF。', 'success')
         if request.form.get('prompt_after_save') == '1':
             return redirect(url_for('pi_edit', id=pi.id, saved_version=pi.version))
@@ -10432,6 +10453,7 @@ def procurement_page(pi_id):
         procurement_records[p.pi_item_id] = p
     resp = make_response(render_template(
         'procurement.html',
+        return_to=_packing_return_to_pi_list(pi_id) or _order_list_return('procurement_select'),
         pi=pi,
         suppliers=suppliers,
         existing=existing,

@@ -23,6 +23,8 @@ FILTERS = {
 def register_list_preferences(app, current_user):
     @app.before_request
     def remember_list_query():
+        if request.headers.get('X-Order-Refresh') == '1':
+            return  # Background reads must not restore or replace another tab's filters.
         endpoint = request.endpoint
         if request.method != 'GET' or endpoint not in FILTERS:
             return
