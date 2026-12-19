@@ -1,0 +1,65 @@
+<div class="row g-4 mb-5">
+    {% for key, title, customers in [('today', '今天需要跟进', follow_up_today), ('overdue', '已经逾期', follow_up_overdue)] %}
+    <div class="col-md-6">
+        <div class="card h-100 {{ 'border-danger' if key == 'overdue' else '' }}">
+            <div class="card-header d-flex align-items-center flex-wrap gap-2">
+                <strong class="me-auto">{{ title }}</strong>
+                {% if key == 'today' %}
+                <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="modal" data-bs-target="#followModal">新增跟进</button>
+                {% endif %}
+                <a href="{{ url_for('customer_list', follow=key) }}" class="small">查看全部</a>
+            </div>
+            <div class="list-group list-group-flush">
+                {% for c in customers %}
+                <div class="list-group-item d-flex align-items-center gap-2 flex-wrap">
+                    <a href="{{ url_for('customer_detail', id=c.id, _anchor='follow-ups') }}"
+                       class="d-flex gap-2 align-items-center text-body text-decoration-none" style="flex:1 1 12rem;min-width:0;overflow-wrap:anywhere">
+                        <span class="flex-grow-1">{{ c.name }}</span>
+                        <span class="small text-muted" style="flex:0 0 32%">{{ c.country or '—' }}</span>
+                    </a>
+                    {% if key == 'overdue' %}
+                    <div class="ms-auto d-flex gap-2 align-items-center">
+                        <small class="text-danger">逾期 {{ (today - c.next_follow_up_date).days }} 天</small>
+                        <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#followModal"
+                                data-id="{{ c.id }}" data-label="{{ c.name }} · {{ c.country or '—' }}">已跟进</button>
+                    </div>
+                    {% endif %}
+                </div>
+                {% else %}
+                <div class="list-group-item text-muted">{{ '今天没有到期客户' if key == 'today' else '暂无逾期客户' }}</div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<div class="modal fade" id="followModal" tabindex="-1" aria-labelledby="followTitle" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" action="{{ url_for('dashboard_follow_up') }}" class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="followTitle">新增跟进</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <div id="followPicker">
+                    <label class="form-label" for="followQuery">搜索客户</label>
+                    <input type="search" class="form-control mb-2" id="followQuery" placeholder="客户名称、联系人或国家">
+                    <label class="form-label" for="followCustomer">选择客户</label>
+                    <select required class="form-select" id="followCustomer" name="customer_id" data-url="{{ url_for('follow_up_customers') }}"></select>
+                    <button type="button" class="btn btn-link btn-sm" id="followMore" hidden>加载更多</button>
+                </div>
+                <strong id="followLabel" class="text-break"></strong>
+                <label class="form-label d-block mt-3" for="followDate">跟进日期</label>
+                <input type="date" required class="form-control" name="contacted_at" id="followDate" value="{{ today.isoformat() }}">
+                <label class="form-label mt-3" for="followText">跟进内容</label>
+                <textarea required class="form-control" rows="4" name="content" id="followText"></textarea>
+                <div class="form-text">保存后按客户类型自动安排下次联系，未设置周期的客户不自动安排。</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
+                <button type="submit" class="btn btn-primary">保存跟进</button>
+            </div>
+        </form>
+    </div>
+</div>

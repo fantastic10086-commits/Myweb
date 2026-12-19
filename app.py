@@ -3789,22 +3789,36 @@ def customer_detail(id):
 @app.route('/customers/<int:id>/follow-ups', methods=['POST'])
 @login_required
 def customer_follow_up_add(id):
+    return _save_customer_follow_up(id, url_for('customer_detail', id=id, _anchor='follow-ups'))
+
+
+@app.post('/follow-ups')
+@login_required
+def dashboard_follow_up():
+    customer_id = request.form.get('customer_id', type=int)
+    if not customer_id or not request.form.get('contacted_at', '').strip():
+        flash('请选择客户和跟进日期。', 'danger')
+        return redirect(url_for('index'))
+    return _save_customer_follow_up(customer_id, url_for('index'))
+
+
+def _save_customer_follow_up(id, destination):
     customer = Customer.query.get_or_404(id)
     require_customer_access(customer)
     content = request.form.get('content', '').strip()
     status = request.form.get('status', 'needs_followup').strip()
     if not content:
         flash('请填写本次沟通内容。', 'danger')
-        return redirect(url_for('customer_detail', id=id, _anchor='follow-ups'))
+        return redirect(destination)
     if status not in CUSTOMER_FOLLOW_UP_STATUSES:
         flash('请选择有效的跟进状态。', 'danger')
-        return redirect(url_for('customer_detail', id=id, _anchor='follow-ups'))
+        return redirect(destination)
     contacted_text = request.form.get('contacted_at', '').strip()
     try:
         contacted_at = datetime.strptime(contacted_text, '%Y-%m-%d') if contacted_text else datetime.utcnow()
     except ValueError:
         flash('联系日期格式无效。', 'danger')
-        return redirect(url_for('customer_detail', id=id, _anchor='follow-ups'))
+        return redirect(destination)
     next_text = request.form.get('next_follow_up_date', '').strip()
     if status == 'paused' or _customer_type_is_invalid(customer):
         next_date = None
@@ -3813,7 +3827,7 @@ def customer_follow_up_add(id):
             next_date = datetime.strptime(next_text, '%Y-%m-%d').date()
         except ValueError:
             flash('下次联系日期格式无效。', 'danger')
-            return redirect(url_for('customer_detail', id=id, _anchor='follow-ups'))
+            return redirect(destination)
     else:
         days = _follow_up_default_days(customer, status)
         next_date = contacted_at.date() + timedelta(days=days) if days else None
@@ -3835,7 +3849,7 @@ def customer_follow_up_add(id):
            })
     db.session.commit()
     flash('跟进记录已保存。', 'success')
-    return redirect(url_for('customer_detail', id=id, _anchor='follow-ups'))
+    return redirect(destination)
 
 
 @app.post('/customers/<int:id>/folders')
@@ -6596,7 +6610,18 @@ def _pi_customer_choices():
 @login_required
 def pi_customer_search():
     """Page through the same customer labels available on the new PI form."""
-    query = _pi_customer_choices()
+    return _customer_search_results(_pi_customer_choices())
+
+
+@app.get('/api/follow-ups/customers')
+@login_required
+def follow_up_customers():
+    query = filter_by_user(Customer.query, Customer, 'salesperson').with_entities(
+        Customer.id, Customer.name, Customer.country, Customer.contact_person)
+    return _customer_search_results(query)
+
+
+def _customer_search_results(query):
     term = request.args.get('q', '').strip()
     if term:
         contact = case((Customer.contact_person != '', ' - ' + Customer.contact_person), else_='')
