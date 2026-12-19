@@ -11,7 +11,7 @@ from openpyxl import load_workbook
 
 import security_smoke as fixture
 from models import AuditLog, DocumentTemplate, OfficeTemplateDraft, PI, db
-from template_office import FIELDS_PLUGIN
+from template_office import CUSTOMS_FIELDS_PLUGIN, FIELDS_PLUGIN
 
 app = fixture.application.app
 EDITOR = 'https://editor.example.test'
@@ -158,9 +158,65 @@ class TemplateOfficeTests(TestCase):
         self.assertIn(f'frame-ancestors {ORIGIN} {EDITOR}', panel.headers['Content-Security-Policy'])
         self.assertNotIn('X-Frame-Options', panel.headers)
         with app.app_context():
-            ids = [template.id for template in DocumentTemplate.query.filter(
+            ids = [(template.id, template.template_type) for template in DocumentTemplate.query.filter(
                 DocumentTemplate.template_type.in_(['packing_a4', 'packing_compact', 'customs']))]
         self.assertEqual(len(ids), 3)
-        for template_id in ids:
+        for template_id, template_type in ids:
             other_config = self.open_template(template_id)['config']
-            self.assertNotIn('plugins', other_config['editorConfig'])
+            if template_type == 'customs':
+                plugins = other_config['editorConfig']['plugins']
+                self.assertEqual(plugins['autostart'], [CUSTOMS_FIELDS_PLUGIN])
+                config = self.anon.get(local_url(plugins['pluginsData'][0])).json
+                panel_url = urljoin(plugins['pluginsData'][0], config['variations'][0]['url'])
+                self.assertIn('data-field="box.net_weight"', self.anon.get(local_url(panel_url)).text)
+            else:
+                self.assertNotIn('plugins', other_config['editorConfig'])
+
+    def test_customs_field_template_can_be_published_and_rendered(self):
+        with app.app_context():
+            master = DocumentTemplate.query.filter_by(code='customs').one()
+            template_id, base_filename = master.id, master.filename
+        draft = self.open_template(template_id)
+        workbook = self.workbook_for(draft)
+        self.assertEqual(workbook.sheetnames, ['报关单', '发票', '装箱单', '申报要素', '合同'])
+        self.assertEqual(workbook['报关单']['A4'].value, '{{company_name_cn}}')
+        workbook['报关单']['O1'] = '{{customer_name}}'
+        workbook['报关单']['O18'] = '{{goods.quantity}}'
+        changed = BytesIO()
+        workbook.save(changed)
+        workbook.close()
+        self.assertEqual(self.callback(draft, {'status': 2, 'url': f'{EDITOR}/file.xlsx'},
+                                       changed.getvalue()).status_code, 200)
+        reopened = self.open_template(template_id)
+        self.assertEqual(self.publish(reopened, reopened['revision']).status_code, 200)
+        with app.app_context():
+            try:
+                master = db.session.get(DocumentTemplate, template_id)
+                pi = db.session.get(PI, fixture.SecuritySmokeTests.alice_pi)
+                from customs_export import build_customs_snapshot, generate_customs_workbook
+                content = generate_customs_workbook(pi, None, {}, fixture.application._template_file_path(master))
+                book = load_workbook(BytesIO(content))
+                self.assertEqual(book['报关单']['O1'].value, 'Alice Customer')
+                self.assertEqual(book['报关单']['O18'].value, 1)
+                self.assertEqual(book['合同']['A6'].value, 'CHANGZHOU KLISTA INTERNATIONAL TRADE CO., LTD.')
+                book.close()
+                snapshot = build_customs_snapshot(pi, {})
+                snapshot['groups'].append(dict(snapshot['groups'][0], name_cn='第二品名', quantity=3, amount=30))
+                snapshot['product_total'] += 30
+                snapshot['boxes'] = [{
+                    'box_no': '1', 'carton_count': 2, 'net_weight': 3, 'gross_weight': 4,
+                    'length_cm': 20, 'width_cm': 10, 'height_cm': 5, 'volume_cbm': .001,
+                    'items': [{'product_name': '第一项', 'quantity': 1, 'unit': '件'},
+                              {'product_name': '第二项', 'quantity': 3, 'unit': '件'}],
+                }]
+                content = generate_customs_workbook(pi, None, {'_confirmed_snapshot': snapshot},
+                                                    fixture.application._template_file_path(master))
+                book = load_workbook(BytesIO(content))
+                self.assertEqual(book['报关单']['O19'].value, 3)
+                self.assertEqual(book['申报要素']['B17'].value, '第二品名')
+                self.assertEqual(book['装箱单']['E17'].value, 8)
+                self.assertIn('A17:A18', {str(merged) for merged in book['装箱单'].merged_cells.ranges})
+                book.close()
+            finally:
+                master.filename = base_filename
+                db.session.commit()

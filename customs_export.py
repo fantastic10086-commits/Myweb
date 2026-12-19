@@ -8,6 +8,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 from openpyxl.styles import Alignment
 from openpyxl.worksheet.page import PageMargins
+from document_export import _TOKEN_RE, _cell_text, _expand_item_row, _replace_cell
 
 
 NAVY = '1F4E78'
@@ -15,19 +16,71 @@ CUSTOMS_TEMPLATE_PATH = (
     Path(__file__).resolve().parent / 'assets' / 'customs_declaration_template.xlsx'
 )
 CUSTOMS_TEMPLATE_CODE = 'customs'
+CUSTOMS_FIELD_SHEETS = ('报关单', '发票', '装箱单', '申报要素', '合同')
+
+CUSTOMS_FIELD_GROUPS = {
+    '订单与客户': [
+        ('pi_number', 'PI 编号'), ('issue_date', '开单日期'), ('currency', '币种'),
+        ('company_name', '公司英文名称'), ('company_name_cn', '公司中文名称'),
+        ('customer_name', '客户名称'), ('customer_contact', '联系人'),
+        ('customer_country', '国家'), ('customer_address', '客户地址'),
+        ('customer_phone', '电话'), ('customer_email', '邮箱'),
+        ('customer_block', '客户地址及联系人'), ('salesperson', '业务员'),
+        ('payment_terms', '付款条款'), ('price_terms', '贸易条款'),
+        ('delivery_time', '交货期'), ('bank_info', '银行资料'),
+    ],
+    '报关手工信息': [('customs.' + key, label) for key, label in (
+        ('export_customs', '出境关别'), ('transport_mode', '运输方式'),
+        ('vehicle_voyage', '运输工具及航次'), ('bill_no', '提运单号'),
+        ('trade_country', '贸易国'), ('destination_country', '运抵国'),
+        ('destination_port', '指运港'), ('departure_port', '离境口岸'),
+        ('export_date', '出口日期'), ('declaration_date', '申报日期'),
+        ('supervision_mode', '监管方式'), ('exemption_nature', '征免性质'),
+        ('license_no', '许可证号'), ('packing_type', '运输包装种类'),
+        ('accompanying_documents', '随附单证及编号'), ('marks_notes', '标记唛码及备注'),
+        ('declaration_agent', '申报人员'), ('departure_location', '装运口岸及国家'),
+        ('destination_location', '目的口岸及国家'),
+        ('freight', '报关运费（含币种）'), ('insurance', '报关保险费（含币种）'),
+        ('misc', '报关杂费（含币种）'),
+    )],
+    '汇总': [('total_quantity', '申报总数量'), ('product_total', '申报产品总金额'),
+             ('other_charges', 'PI 其他费用'), ('goods_count', '报关品名数量'),
+             ('total_cartons', '总箱数'), ('total_gross_weight', '总毛重（kg）'),
+             ('total_net_weight', '总净重（kg）'), ('total_volume', '总体积（m³）'),
+             ('packing_summary', '箱数和重量汇总（英文）')],
+    '报关商品明细（重复）': [('goods.' + key, label) for key, label in (
+        ('no', '序号'), ('heading', '申报要素序号与编码'), ('hs_code', '海关编码'),
+        ('name_cn', '中文报关品名'), ('name_en', '英文报关品名'), ('description', '英文货物描述及型号'),
+        ('model_summary', '型号/规格'), ('quantity', '数量'), ('unit', '单位'),
+        ('unit_price', '单价'), ('amount', '金额'), ('quantity_text', '数量及单位'),
+        ('amount_text', '金额及币种'), ('spacer', '商品明细组间空行'),
+        ('brand_type', '品牌类型'), ('preferential', '出口享惠情况'),
+        ('purpose', '用途'), ('brand', '品牌'), ('origin_country', '原产国'),
+        ('domestic_source', '境内货源地'), ('tax_exemption', '征免'), ('elements', '其他申报要素'),
+    )],
+    '装箱明细（重复）': [('box.' + key, label) for key, label in (
+        ('mark', '箱号/唛头'), ('description', '产品描述及箱尺寸'), ('quantity', '装箱数量及单位'),
+        ('cartons', '箱数'), ('gross_weight', '毛重（kg）'), ('net_weight', '净重（kg）'),
+        ('volume', '体积（m³）'),
+    )],
+}
+CUSTOMS_FIELDS = {key for group in CUSTOMS_FIELD_GROUPS.values() for key, _ in group}
 
 
 def validate_customs_template(path):
     """Check the sheet layout that the customs exporter writes into."""
     try:
-        uploaded = load_workbook(path)
+        uploaded = load_workbook(path, rich_text=True, keep_links=False)
     except Exception as exc:
         raise ValueError('无法读取报关模板，请选择有效的 .xlsx 文件。') from exc
     try:
+        if set(uploaded.sheetnames) == set(CUSTOMS_FIELD_SHEETS):
+            _validate_field_workbook(uploaded)
+            return
         reference = load_workbook(CUSTOMS_TEMPLATE_PATH)
         try:
             if set(uploaded.sheetnames) != set(reference.sheetnames):
-                raise ValueError('请保留报关模板原有的四个工作表名称。')
+                raise ValueError('请保留字段模板的五个工作表名称，或原有的四个工作表名称。')
             first_detail_row = {'报关单': 17, '发票１': 16, '装箱单１': 16, '申报要素': 2}
             for title, row in first_detail_row.items():
                 sheet, standard = uploaded[title], reference[title]
@@ -731,17 +784,9 @@ def _populate_contract(workbook, donor, snapshot):
     _setup_print(ws, 'E', footer_row + 2)
 
 
-def generate_customs_workbook(pi, document, data, template_path=CUSTOMS_TEMPLATE_PATH):
-    """Fill the approved customs template without rebuilding its layout."""
-    snapshot = data.get('_confirmed_snapshot') or build_customs_snapshot(pi, data)
-    if not snapshot.get('company_name_cn'):
-        snapshot['company_name_cn'] = (
-            snapshot.get('company_name', '')
-            if 'Qisuo' in snapshot.get('company_name', '')
-            else '常州市克利斯达国际贸易有限公司'
-        )
-    workbook = load_workbook(template_path)
-    donor = load_workbook(template_path)
+def _legacy_workbook(snapshot, template_path):
+    workbook = load_workbook(template_path, rich_text=True, keep_links=False)
+    donor = load_workbook(template_path, rich_text=True, keep_links=False)
     contract = workbook.copy_worksheet(workbook['发票１'])
     contract.title = '合同'
     contract._images = []
@@ -751,11 +796,252 @@ def generate_customs_workbook(pi, document, data, template_path=CUSTOMS_TEMPLATE
     _populate_packing(workbook, donor, snapshot)
     _populate_elements(workbook, donor, snapshot)
     _populate_contract(workbook, donor, snapshot)
-
-    workbook.calculation.fullCalcOnLoad = True
-    workbook.calculation.forceFullCalc = True
-    output = BytesIO()
-    workbook.save(output)
-    workbook.close()
     donor.close()
-    return output.getvalue()
+    return workbook
+
+
+def _workbook_bytes(workbook):
+    try:
+        workbook.calculation.fullCalcOnLoad = True
+        workbook.calculation.forceFullCalc = True
+        output = BytesIO()
+        workbook.save(output)
+        return output.getvalue()
+    finally:
+        workbook.close()
+
+
+def _set_fields(sheet, fields):
+    for coordinate, key in fields.items():
+        sheet[coordinate] = '{{' + key + '}}'
+
+
+def _set_row_fields(sheet, row, keys):
+    for column, key in enumerate(keys, 1):
+        if key:
+            sheet.cell(row, column, '{{' + key + '}}')
+
+
+def customs_field_template_bytes(source):
+    """Open a field master, or convert the installed four-sheet legacy master."""
+    raw = source if isinstance(source, bytes) else Path(source).read_bytes()
+    try:
+        book = load_workbook(BytesIO(raw), read_only=True, keep_links=False)
+    except Exception as exc:
+        raise ValueError('无法读取报关模板，请选择有效的 .xlsx 文件。') from exc
+    already_editable = set(book.sheetnames) == set(CUSTOMS_FIELD_SHEETS)
+    book.close()
+    if already_editable:
+        return raw
+    validate_customs_template(BytesIO(raw))
+    group = {key.split('.', 1)[1]: '' for key in CUSTOMS_FIELDS if key.startswith('goods.')}
+    group.update(quantity=0, unit_price=0, amount=0, product_models=[], product_details=[])
+    box = dict(box_no='1', net_weight=0, gross_weight=0, length_cm=0, width_cm=0, height_cm=0,
+               volume_cbm=0, shipping_mark='', items=[{'product_name': '', 'quantity': 0, 'unit': ''}])
+    snapshot = {key: '' for key in ('company_name_cn', 'company_name', 'pi_number', 'issue_date',
+                                    'currency', 'price_terms', 'payment_terms', 'delivery_time')}
+    snapshot.update(customer={'name': ''}, customs={}, groups=[group], boxes=[box], product_total=0)
+    workbook = _legacy_workbook(snapshot, BytesIO(raw))
+
+    declaration = workbook['报关单']
+    _set_fields(declaration, {
+        'A4': 'company_name_cn', 'H4': 'customs.export_customs', 'J4': 'customs.export_date',
+        'L4': 'customs.declaration_date', 'A6': 'customer_name', 'H6': 'customs.transport_mode',
+        'J6': 'customs.vehicle_voyage', 'L6': 'customs.bill_no', 'A8': 'company_name_cn',
+        'H8': 'customs.supervision_mode', 'J8': 'customs.exemption_nature', 'L8': 'customs.license_no',
+        'A10': 'pi_number', 'D10': 'customs.trade_country', 'H10': 'customs.destination_country',
+        'L10': 'customs.destination_port', 'M10': 'customs.departure_port', 'A12': 'customs.packing_type',
+        'D12': 'total_cartons', 'E12': 'total_gross_weight', 'H12': 'total_net_weight', 'I12': 'price_terms',
+        'J12': 'customs.freight', 'L12': 'customs.insurance', 'N12': 'customs.misc',
+        'A14': 'customs.accompanying_documents', 'A16': 'customs.marks_notes',
+        'E19': 'total_quantity', 'F19': 'total_net_weight', 'I19': 'product_total',
+        'B21': 'customs.declaration_agent',
+    })
+    _set_row_fields(declaration, 18, [
+        'goods.no', 'goods.hs_code', 'goods.name_cn', 'goods.model_summary', 'goods.quantity', None,
+        'goods.unit', 'goods.unit_price', 'goods.amount', 'currency', 'goods.origin_country',
+        'customs.destination_country', 'goods.domestic_source', 'goods.tax_exemption',
+    ])
+
+    for title in ('发票', '合同'):
+        sheet = workbook[title]
+        _set_fields(sheet, {'A1': 'company_name_cn', 'A2': 'company_name', 'A6': 'customer_block',
+                            'D6': 'pi_number', 'D7': 'issue_date', 'D8': 'price_terms',
+                            'D14': 'currency', 'D19': 'currency', 'E19': 'product_total'})
+        sheet['D16'] = '单价\nUnit Price ({{currency}})'
+        sheet['E16'] = '总金额\nAmount ({{currency}})'
+        _set_row_fields(sheet, 17, ['goods.no', 'goods.description', 'goods.quantity',
+                                    'goods.unit_price', 'goods.amount'])
+        if title == '发票':
+            _set_fields(sheet, {'B11': 'customs.departure_location', 'D11': 'customs.destination_location'})
+            sheet['A21'] = '{{packing_summary}}'
+        else:
+            _set_fields(sheet, {'A6': 'company_name', 'B11': 'customer_name', 'D11': 'payment_terms',
+                                'B14': 'delivery_time'})
+            sheet['A21'] = ('Seller: {{company_name}}    Buyer: {{customer_name}}\n'
+                            'Contract No.: {{pi_number}}    Payment: {{payment_terms}}    Delivery: {{delivery_time}}')
+
+    packing = workbook['装箱单']
+    _set_fields(packing, {'A1': 'company_name_cn', 'A2': 'company_name', 'A6': 'customer_block',
+                          'F6': 'pi_number', 'F7': 'issue_date', 'F8': 'price_terms',
+                          'B11': 'customs.departure_location', 'F11': 'customs.destination_location',
+                          'B14': 'customs.packing_type', 'F14': 'total_cartons', 'D18': 'total_cartons',
+                          'E18': 'total_gross_weight', 'F18': 'total_net_weight', 'G18': 'total_volume',
+                          'A20': 'customs.marks_notes'})
+    _set_row_fields(packing, 17, ['box.mark', 'box.description', 'box.quantity', 'box.cartons',
+                                  'box.gross_weight', 'box.net_weight', 'box.volume'])
+
+    elements = workbook['申报要素']
+    elements['A1'] = '申报要素（按{{goods_count}}个报关品名整理）'
+    _set_fields(elements, {'A2': 'goods.heading', 'B2': 'goods.name_cn'})
+    for row, key in enumerate(('hs_code', 'name_cn', 'brand_type', 'preferential', 'purpose', 'brand',
+                               'model_summary', 'origin_country', 'domestic_source', 'tax_exemption',
+                               'quantity_text', 'amount_text', 'elements'), 3):
+        elements.cell(row, 2, '{{goods.' + key + '}}')
+    elements['A16'] = '{{goods.spacer}}'
+    return _workbook_bytes(workbook)
+
+
+def _field_block(sheet):
+    rows = {}
+    for row in sheet.iter_rows():
+        for cell in row:
+            for key in _TOKEN_RE.findall(_cell_text(cell)):
+                if key not in CUSTOMS_FIELDS:
+                    raise ValueError(f'「{sheet.title}」含不支持的字段 {key}。')
+                prefix = key.split('.', 1)[0]
+                if prefix in ('goods', 'box'):
+                    rows.setdefault(prefix, set()).add(cell.row)
+    if len(rows) != 1:
+        raise ValueError(f'「{sheet.title}」请保留一种可重复的明细字段。')
+    prefix, positions = next(iter(rows.items()))
+    first, last = min(positions), max(positions)
+    if any(merged.min_row < first <= merged.max_row or merged.min_row <= last < merged.max_row
+           for merged in sheet.merged_cells.ranges):
+        raise ValueError(f'「{sheet.title}」明细行的合并单元格不能跨越明细区域。')
+    return prefix, first, last
+
+
+def _validate_field_workbook(workbook):
+    for sheet in workbook.worksheets:
+        if sheet.sheet_state != 'visible' or sheet.max_row * sheet.max_column > 100000:
+            raise ValueError(f'「{sheet.title}」工作表不可隐藏或超出编辑范围。')
+        _field_block(sheet)
+
+
+def _field_values(snapshot):
+    customs, customer, boxes = snapshot['customs'], snapshot['customer'], snapshot['boxes']
+    values = {key: snapshot.get(key, '') for key in CUSTOMS_FIELDS if '.' not in key}
+    values.update({'customer_' + key: value for key, value in customer.items()})
+    values['customer_contact'] = customer.get('contact_person', '')
+    values['customer_block'] = _customer_block(customer)
+    values.update({'customs.' + key: value for key, value in customs.items()})
+    values.update({
+        'customs.departure_location': _location(customs.get('departure_port', ''), 'China'),
+        'customs.destination_location': _location(customs.get('destination_port', ''), customs.get('destination_country', '')),
+        'customs.packing_type': customs.get('packing_type') or 'CARTONS',
+        'goods_count': len(snapshot['groups']), 'total_quantity': sum(g['quantity'] for g in snapshot['groups']),
+        'total_cartons': _packing_total(boxes), 'total_gross_weight': round(_packing_total(boxes, 'gross_weight'), 3),
+        'total_net_weight': round(_packing_total(boxes, 'net_weight'), 3),
+        'total_volume': round(_packing_total(boxes, 'volume_cbm'), 6),
+        'packing_summary': (f'Packing: {_packing_total(boxes)} CARTONS    '
+                            f'Gross Weight: {_packing_total(boxes, "gross_weight"):g} KGS    '
+                            f'Net Weight: {_packing_total(boxes, "net_weight"):g} KGS'),
+    })
+    fees = snapshot.get('customs_fees') or {kind: _amount(customs.get('customs_' + kind + '_amount'))
+                                            for kind in ('freight', 'insurance', 'misc')}
+    for kind, amount in fees.items():
+        values['customs.' + kind] = f"{snapshot['currency']} {_amount(amount):.2f}" if amount else 0
+    return values
+
+
+def _goods_values(snapshot):
+    rows = []
+    for number, group in enumerate(snapshot['groups'], 1):
+        model = _model_summary(group)
+        values = dict(group, no=number, model_summary=model,
+                      description='\n'.join(filter(None, (group['name_en'], model))),
+                      heading=f'{_chinese_number(number)}、{group["hs_code"]}',
+                      quantity_text=f'{group["quantity"]} {group["unit"]}',
+                      amount_text=f'{snapshot["currency"]} {group["amount"]:,.2f}')
+        rows.append({'goods.' + key: value for key, value in values.items()})
+    return rows
+
+
+def _box_values(snapshot):
+    rows = []
+    for line in _packing_lines(snapshot):
+        box, first = line['box'], line['first']
+        copies = box.get('carton_count', 1)
+        box_no = box.get('box_no') or line['box_index']
+        if copies > 1 and str(box_no).isdecimal():
+            box_no = f'{box_no}–{int(box_no) + copies - 1}'
+        rows.append({
+            'box.mark': (box.get('shipping_mark') or f'CTN {box_no}') if first else '',
+            'box.description': line['description'], 'box.quantity': f'{line["quantity"] * copies} {line["unit"]}',
+            'box.cartons': copies if first else '', 'box.gross_weight': box['gross_weight'] * copies if first else '',
+            'box.net_weight': box['net_weight'] * copies if first else '',
+            'box.volume': box['volume_cbm'] * copies if first else '',
+        })
+    return rows
+
+
+def _render_field_workbook(workbook, snapshot):
+    _validate_field_workbook(workbook)
+    fixed = _field_values(snapshot)
+    details = {'goods': _goods_values(snapshot), 'box': _box_values(snapshot)}
+    for sheet in workbook.worksheets:
+        prefix, first, last = _field_block(sheet)
+        rows = details[prefix] or [{'box.description': 'No packing data / 暂无装箱数据', 'goods.heading': '暂无报关产品'}]
+        block_height = last - first + 1
+        box_merge_columns = []
+        if prefix == 'box' and block_height == 1:
+            merge_fields = {'{{' + key + '}}' for key in
+                            ('box.mark', 'box.cartons', 'box.gross_weight', 'box.net_weight', 'box.volume')}
+            box_merge_columns = [cell.column for cell in sheet[first]
+                                 if _cell_text(cell).strip() in merge_fields
+                                 and cell.coordinate not in sheet.merged_cells]
+        shift = (len(rows) - 1) * block_height
+        starts = _expand_item_row(sheet, first, len(rows), last_row=last)
+        for image in sheet._images:
+            anchor = image.anchor
+            if hasattr(anchor, '_from') and anchor._from.row >= last:
+                anchor._from.row += shift
+            if hasattr(anchor, 'to') and anchor.to.row >= last:
+                anchor.to.row += shift
+        for row_start, row_values in zip(starts, rows):
+            values = {**fixed, **row_values}
+            for row in sheet.iter_rows(min_row=row_start, max_row=row_start + block_height - 1):
+                for cell in row:
+                    _replace_cell(sheet, cell, values, '')
+        for row in sheet.iter_rows():
+            if first <= row[0].row < first + len(rows) * block_height:
+                continue
+            for cell in row:
+                _replace_cell(sheet, cell, fixed, '')
+        if box_merge_columns:
+            for line in _packing_lines(snapshot):
+                if line['first'] and line['span_end'] > line['span_start']:
+                    for column in box_merge_columns:
+                        sheet.merge_cells(start_row=first + line['span_start'], start_column=column,
+                                          end_row=first + line['span_end'], end_column=column)
+    return _workbook_bytes(workbook)
+
+
+def generate_customs_workbook(pi, document, data, template_path=CUSTOMS_TEMPLATE_PATH):
+    """Use the published field template or a legacy fixed-coordinate master."""
+    snapshot = data.get('_confirmed_snapshot') or build_customs_snapshot(pi, data)
+    if not snapshot.get('company_name_cn'):
+        snapshot['company_name_cn'] = (
+            snapshot.get('company_name', '')
+            if 'Qisuo' in snapshot.get('company_name', '')
+            else '常州市克利斯达国际贸易有限公司'
+        )
+    workbook = load_workbook(template_path, rich_text=True, keep_links=False)
+    if set(workbook.sheetnames) == set(CUSTOMS_FIELD_SHEETS):
+        try:
+            return _render_field_workbook(workbook, snapshot)
+        finally:
+            workbook.close()
+    workbook.close()
+    return _workbook_bytes(_legacy_workbook(snapshot, template_path))

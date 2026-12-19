@@ -325,6 +325,8 @@ class SecuritySmokeTests(unittest.TestCase):
             source = self.client.get(source_url)
             self.assertEqual(source.status_code, 200)
             book = load_workbook(BytesIO(source.data))
+            original_heading = book['报关单']['D11'].value
+            self.assertEqual(book['报关单']['A4'].value, '{{company_name_cn}}')
             book['报关单']['D11'] = '件数（箱）'
             valid = BytesIO()
             book.save(valid)
@@ -342,7 +344,9 @@ class SecuritySmokeTests(unittest.TestCase):
             self.assertIn('四个工作表名称', replace_template(invalid, 'AdminPass123!'))
             template_bytes = valid.getvalue()
             self.assertNotIn('后续导出立即使用新版本', replace_template(BytesIO(template_bytes), 'wrong'))
-            self.assertEqual(self.client.get(source_url).data, source.data)
+            unchanged = load_workbook(BytesIO(self.client.get(source_url).data))
+            self.assertEqual(unchanged['报关单']['D11'].value, original_heading)
+            unchanged.close()
             self.assertIn('后续导出立即使用新版本', replace_template(BytesIO(template_bytes), 'AdminPass123!'))
             self.assertEqual(self.client.get(source_url).data, template_bytes)
 

@@ -88,7 +88,7 @@ from packing_list_export import (
 )
 from customs_export import (
     CUSTOMS_TEMPLATE_CODE, CUSTOMS_TEMPLATE_PATH, build_customs_snapshot,
-    customs_packing_boxes, generate_customs_workbook, validate_customs_template,
+    customs_field_template_bytes, customs_packing_boxes, generate_customs_workbook, validate_customs_template,
 )
 from customer_history import DEFAULT_CUTOFF, FIELDS as HISTORY_FIELDS, history_values, preview_workbook
 from customer_adjustments import has_international_freight
@@ -598,7 +598,7 @@ def _migrate_db():
         db.session.execute(text("""
             UPDATE pis
                SET procurement_status = CASE
-                   WHEN coalesce(shipping_completed, 0) = 1 AND coalesce(procurement_confirmed, 0) = 1 THEN '发货完成'
+                   WHEN coalesce(shipping_completed, 0) = 1 THEN '发货完成'
                    WHEN coalesce(procurement_confirmed, 0) = 1 THEN '采购完成'
                    WHEN procurement_status = '部分采购' THEN '部分采购'
                    ELSE '待采购'
@@ -10161,6 +10161,10 @@ def document_template_source(id):
         abort(404)
     path = _template_file_path(template)
     fallback = 'customs-template' if template.code == CUSTOMS_TEMPLATE_CODE else 'pi-template'
+    if template.code == CUSTOMS_TEMPLATE_CODE:
+        return send_file(BytesIO(customs_field_template_bytes(path)), as_attachment=True,
+                         download_name=f'{secure_filename(template.name) or fallback}.xlsx',
+                         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     return send_file(path, as_attachment=True, download_name=f'{secure_filename(template.name) or fallback}.xlsx')
 
 
@@ -10817,8 +10821,6 @@ def _shipping_record_payload(pi):
         unavailable_reason = '必须实际回款付清尾款后才能发货。'
     elif (pi.received_amount or 0) <= 0:
         unavailable_reason = '该 PI 尚未回款，不能登记发货。'
-    elif not pi.procurement_is_complete:
-        unavailable_reason = '采购尚未完成，暂时不能登记发货。'
     elif not pi.freight_forwarder or pi.customs_required is None:
         unavailable_reason = '请先保存货代和报关情况。'
     elif not expense_count:
@@ -10838,6 +10840,7 @@ def _shipping_record_payload(pi):
         'next_batch_no': max([b.batch_no for b in batches] or [0]) + 1,
         'can_ship': not bool(unavailable_reason),
         'unavailable_reason': unavailable_reason,
+        'procurement_incomplete': not pi.procurement_is_complete or bool(_procurement_gaps(pi)),
         'shipping_date': pi.shipping_date.isoformat() if pi.shipping_date else '',
         'tracking_no': pi.shipping_tracking_no or '',
         'note': pi.shipping_record_note or '',
@@ -10943,8 +10946,6 @@ def api_pi_dispatch(pi_id):
                 raise ValueError('发货已暂停，请管理员先恢复原记录。')
             if not pi.actual_payment_complete or (pi.received_amount or 0) <= 0:
                 raise ValueError('必须实际回款付清尾款后才能发货。')
-            if not pi.procurement_is_complete or _procurement_gaps(pi):
-                raise ValueError('采购尚未完成，暂时不能登记发货。')
             if not pi.freight_forwarder or pi.customs_required is None:
                 raise ValueError('请先保存货代和报关情况。')
             if not expense_count:
@@ -11144,9 +11145,6 @@ def api_pi_shipping_record(pi_id):
         return jsonify({'success': False, 'error': '该 PI 尚未回款，不能登记发货。'}), 400
     if not pi.actual_payment_complete:
         return jsonify({'success': False, 'error': '必须实际回款付清尾款后才能发货。'}), 400
-    if not pi.procurement_is_complete or _procurement_gaps(pi):
-        return jsonify({'success': False, 'error': '采购尚未完成，暂时不能登记发货。'}), 400
-
     if not pi.freight_forwarder or pi.customs_required is None:
         return jsonify(success=False, error='请先保存货代和报关情况。'), 400
     if not Expense.query.filter_by(pi_id=pi.id).first():
@@ -11245,11 +11243,6 @@ def api_pi_shipping_complete(pi_id):
     if completed:
         if not pi.actual_payment_complete:
             return jsonify({'success': False, 'error': '必须实际回款付清尾款后才能发货。'}), 400
-        if not pi.procurement_confirmed:
-            return jsonify({'success': False, 'error': '采购单尚未完整确认，不能标记发货完成。'}), 400
-        gaps = _procurement_gaps(pi)
-        if gaps:
-            return jsonify({'success': False, 'error': '采购单不完整，不能标记发货完成。'}), 400
         if not pi.freight_forwarder or pi.customs_required is None:
             return jsonify(success=False, error='请先保存货代和报关情况。'), 400
         if not Expense.query.filter_by(pi_id=pi.id).first():

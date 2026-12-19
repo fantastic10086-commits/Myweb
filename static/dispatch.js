@@ -46,6 +46,9 @@ function updateDispatchButtons() {
         shippingReason = !dispatchShipping.shipping_paused && missingSteps.length
             ? missingSteps.join(' ') : dispatchShipping.unavailable_reason;
     }
+    if (dispatchShipping && dispatchShipping.procurement_incomplete) {
+        shippingReason = [shippingReason, '采购尚未完成，请核对并补充采购资料。'].filter(Boolean).join(' ');
+    }
     shippingNotice.textContent = shippingReason;
     shippingNotice.classList.toggle('d-none', !shippingReason);
     var noExpensesBtn = document.getElementById('dispatchNoExpensesBtn');

@@ -24,6 +24,8 @@
     </header>
     {% if template.template_type == 'xlsx' %}
     <p class="small text-muted mb-2">选中单元格后，可从编辑器左侧插入字段。产品字段请放在同一行，生成单据时会按商品逐行填充。</p>
+    {% elif template.template_type == 'customs' %}
+    <p class="small text-muted mb-2">选中单元格后，从左侧插入报关字段。商品或装箱明细会按记录重复填充，请将每组明细字段放在连续区域内，保留原来的五个工作表。</p>
     {% else %}
     <p class="small text-muted mb-2">此模板按固定单元格填充数据。可调整样式及打印设置，请保留原有工作表和表头结构。</p>
     {% endif %}

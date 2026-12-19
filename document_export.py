@@ -446,13 +446,15 @@ def _copy_row(sheet, source_row, destination_row):
     target_dimension.hidden = source_dimension.hidden
 
 
-def _expand_item_row(sheet, row_number, item_count):
+def _expand_item_row(sheet, row_number, item_count, last_row=None):
     count = max(1, item_count)
-    insert_at = row_number + 1
-    shift = count - 1
+    last_row = row_number if last_row is None else last_row
+    block_height = last_row - row_number + 1
+    insert_at = last_row + 1
+    shift = (count - 1) * block_height
     merged_on_row = [
         copy.copy(cell_range) for cell_range in sheet.merged_cells.ranges
-        if cell_range.min_row == row_number and cell_range.max_row == row_number
+        if cell_range.min_row >= row_number and cell_range.max_row <= last_row
     ]
     if shift > 0:
         # openpyxl moves cell values when inserting rows, but not the related
@@ -496,13 +498,15 @@ def _expand_item_row(sheet, row_number, item_count):
                 str(original_print_area),
             )
 
-        for offset in range(1, count):
-            _copy_row(sheet, row_number, row_number + offset)
+        for index in range(1, count):
+            offset = index * block_height
+            for source_row in range(row_number, last_row + 1):
+                _copy_row(sheet, source_row, source_row + offset)
             for cell_range in merged_on_row:
-                start = f'{get_column_letter(cell_range.min_col)}{row_number + offset}'
-                end = f'{get_column_letter(cell_range.max_col)}{row_number + offset}'
+                start = f'{get_column_letter(cell_range.min_col)}{cell_range.min_row + offset}'
+                end = f'{get_column_letter(cell_range.max_col)}{cell_range.max_row + offset}'
                 sheet.merge_cells(f'{start}:{end}')
-    return [row_number + offset for offset in range(count)]
+    return [row_number + index * block_height for index in range(count)]
 
 
 def _fit_image_size(width, height, max_width, max_height, allow_upscale=False):

@@ -7,6 +7,7 @@ from flask import Blueprint, abort, current_app, jsonify, render_template, reque
 from itsdangerous import BadSignature
 
 from document_export import PLACEHOLDER_GROUPS
+from customs_export import CUSTOMS_FIELD_GROUPS, customs_field_template_bytes
 from models import DocumentTemplate, OfficeTemplateDraft, User, db
 from online_office import (
     DRAFT_AGE, MAX_FILE, XLSX, OfficeError, _callback_payload, _file_response, _permit,
@@ -16,6 +17,7 @@ from online_office import (
 
 EDITABLE_TYPES = {'xlsx', 'packing_a4', 'packing_compact', 'customs'}
 FIELDS_PLUGIN = 'asc.{863A8C52-4F52-4B83-BA0D-84D45DB275F3}'
+CUSTOMS_FIELDS_PLUGIN = 'asc.{C16BD36C-E11F-463A-943E-37F626529B97}'
 STALE_TEMPLATE = '母版已更新。请返回单据模板，重新打开最新母版。'
 
 
@@ -75,6 +77,8 @@ def register_template_office(app, *, admin_required, current_user, current_passw
             try:
                 with open(template_path(template), 'rb') as stream:
                     workbook = _valid_workbook(stream.read(MAX_FILE + 1))
+                if template.template_type == 'customs':
+                    workbook = _valid_workbook(customs_field_template_bytes(workbook))
             except (OSError, ValueError, OfficeError) as exc:
                 return jsonify(error=str(exc)), 400
             if not draft:
@@ -85,6 +89,15 @@ def register_template_office(app, *, admin_required, current_user, current_passw
             draft.workbook = workbook
             draft.revision = 1
             draft.closed = True
+        elif template.template_type == 'customs':
+            try:
+                workbook = _valid_workbook(customs_field_template_bytes(draft.workbook))
+            except (OSError, ValueError, OfficeError) as exc:
+                return jsonify(error=str(exc)), 400
+            if workbook != draft.workbook:
+                draft.workbook = workbook
+                draft.revision += 1
+                draft.closed = True
         if draft.closed:
             draft.key, draft.closed = uuid4().hex, False
             draft.save_request, draft.save_state = '', 'saved'
@@ -107,10 +120,11 @@ def register_template_office(app, *, admin_required, current_user, current_passw
                 'customization': {'forcesave': False},
             },
         }
-        if template.template_type == 'xlsx':
+        if template.template_type in ('xlsx', 'customs'):
+            customs = template.template_type == 'customs'
             config['editorConfig']['plugins'] = {
-                'autostart': [FIELDS_PLUGIN],
-                'pluginsData': [origin + url_for('.plugin_config')],
+                'autostart': [CUSTOMS_FIELDS_PLUGIN if customs else FIELDS_PLUGIN],
+                'pluginsData': [origin + url_for('.plugin_config', kind='customs' if customs else 'pi')],
             }
         config['token'] = _signed(config)
         return jsonify(config=config, **_revision(draft),
@@ -192,11 +206,13 @@ def register_template_office(app, *, admin_required, current_user, current_passw
             if not published:
                 path.unlink(missing_ok=True)
 
-    @bp.get('/office/template-fields/config.json')
-    def plugin_config():
+    @bp.get('/office/template-fields/config.json', defaults={'kind': 'pi'})
+    @bp.get('/office/customs-template-fields/config.json', defaults={'kind': 'customs'})
+    def plugin_config(kind):
+        customs = kind == 'customs'
         response = jsonify({
             'name': '可插入字段',
-            'guid': FIELDS_PLUGIN,
+            'guid': CUSTOMS_FIELDS_PLUGIN if customs else FIELDS_PLUGIN,
             'version': '1.0.0',
             'variations': [{
                 'description': '插入单据模板字段',
@@ -211,12 +227,15 @@ def register_template_office(app, *, admin_required, current_user, current_passw
         response.headers['Access-Control-Allow-Origin'] = current_app.config['ONLINE_OFFICE_URL']
         return response
 
-    @bp.get('/office/template-fields/panel')
-    def field_panel():
+    @bp.get('/office/template-fields/panel', defaults={'kind': 'pi'})
+    @bp.get('/office/customs-template-fields/panel', defaults={'kind': 'customs'})
+    def field_panel(kind):
         office_origin = current_app.config['ONLINE_OFFICE_URL']
         pi_origin = current_app.config['ONLINE_OFFICE_PI_ORIGIN']
         response = current_app.make_response(render_template(
-            'office_template_fields.html', field_groups=PLACEHOLDER_GROUPS, office_url=office_origin))
+            'office_template_fields.html',
+            field_groups=CUSTOMS_FIELD_GROUPS if kind == 'customs' else PLACEHOLDER_GROUPS,
+            office_url=office_origin))
         response.headers['Content-Security-Policy'] = (
             f"frame-ancestors {pi_origin} {office_origin}; "
             f"script-src 'self' {office_origin}; object-src 'none'; base-uri 'none'"

@@ -211,7 +211,7 @@ class DispatchStepTests(unittest.TestCase):
         with application.app.app_context():
             self.assertEqual(Expense.query.filter_by(pi_id=self.pi_id).count(), 0)
 
-    def test_paid_and_procured_rules_remain_after_zero_record(self):
+    def test_payment_is_required_but_incomplete_procurement_is_a_notice(self):
         self.assertEqual(self.post(self.payload(step='expenses', expenses=[self.expense()])).status_code, 200)
         with application.app.app_context():
             payment = Payment.query.filter_by(pi_id=self.pi_id).one(); payment.amount = 40
@@ -221,8 +221,12 @@ class DispatchStepTests(unittest.TestCase):
         with application.app.app_context():
             Payment.query.filter_by(pi_id=self.pi_id).one().amount = 100
             db.session.get(PI, self.pi_id).procurement_confirmed = False; db.session.commit()
-        self.assertFalse(self.state()['can_ship'])
-        self.assertEqual(self.post(self.payload(action='complete', step='shipping')).status_code, 400)
+        self.assertTrue(self.state()['can_ship'])
+        self.assertTrue(self.state()['procurement_incomplete'])
+        response = self.post(self.payload(action='complete', step='shipping'))
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertTrue(response.json['shipping_completed'])
+        self.assertTrue(response.json['procurement_incomplete'])
 
     def test_existing_shipping_preserved_and_removed_last_cost_blocks_completion(self):
         with application.app.app_context():
