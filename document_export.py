@@ -4,6 +4,8 @@ from customer_adjustments import adjustment_rows, adjustment_description
 
 from country_names import english_country
 import copy
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -779,8 +781,28 @@ def _live_amount_formulas(sheet, item_rows, adjustment):
     return formulas
 
 
+def pdf_render_key(pi, template, template_path, salesperson_info, upload_dir):
+    """Include all printable values, even changes that don't bump PI.version."""
+    def digest(path):
+        h = hashlib.sha256()
+        with open(path, 'rb') as stream:
+            for chunk in iter(lambda: stream.read(262144), b''):
+                h.update(chunk)
+        return h.hexdigest()
+
+    items = [_item_values(item, i) for i, item in enumerate(pi.items, 1)]
+    names = {os.path.basename(str(item['item.image'])) for item in items if item['item.image']}
+    images = {}
+    for name in names:
+        path = os.path.join(upload_dir, name)
+        images[name] = digest(path) if os.path.isfile(path) else None
+    inputs = [pi.id, template.id, template.code, digest(template_path),
+              _fixed_values(pi, salesperson_info), adjustment_rows(pi), items, images]
+    return ('pi', hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).digest())
+
+
 def render_excel_template(template_path, pi, output_path, salesperson_info=None, upload_dir='',
-                          fit_contract_text=False, live_calculations=False):
+                          fit_contract_text=False, live_calculations=False, system_layout=False):
     """Fill a trusted .xlsx layout without modifying the source workbook."""
     validate_template(template_path)
     workbook = load_workbook(template_path, data_only=False, read_only=False, keep_links=False, rich_text=True)
@@ -871,10 +893,34 @@ def render_excel_template(template_path, pi, output_path, salesperson_info=None,
             workbook.calculation.fullCalcOnLoad = True
             workbook.calculation.forceFullCalc = True
             workbook.calculation.calcMode = 'auto'
+        if system_layout:
+            _system_page_setup(workbook)
         workbook.save(output_path)
     finally:
         workbook.close()
     return output_path
+
+
+def _system_page_setup(workbook):
+    for sheet in workbook.worksheets:
+        sheet.sheet_view.showGridLines = False
+        sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
+        sheet.page_setup.orientation = sheet.ORIENTATION_PORTRAIT
+        sheet.page_setup.fitToWidth = 1
+        sheet.page_setup.fitToHeight = 0
+        sheet.sheet_properties.pageSetUpPr.fitToPage = True
+        sheet.page_margins = PageMargins(
+            left=0.28, right=0.28, top=0.30, bottom=0.38,
+            header=0.12, footer=0.18,
+        )
+        sheet.print_options.horizontalCentered = True
+        sheet.print_area = (
+            f'$A$1:${get_column_letter(max(1, sheet.max_column))}'
+            f'${max(1, sheet.max_row)}'
+        )
+        sheet.oddFooter.center.text = 'Page &P of &N'
+        sheet.oddFooter.center.size = 8
+        sheet.oddFooter.center.color = '6B7280'
 
 
 def apply_system_default_page_setup(excel_path):
@@ -886,25 +932,7 @@ def apply_system_default_page_setup(excel_path):
     """
     workbook = load_workbook(excel_path, data_only=False, read_only=False, keep_links=False, rich_text=True)
     try:
-        for sheet in workbook.worksheets:
-            sheet.sheet_view.showGridLines = False
-            sheet.page_setup.paperSize = sheet.PAPERSIZE_A4
-            sheet.page_setup.orientation = sheet.ORIENTATION_PORTRAIT
-            sheet.page_setup.fitToWidth = 1
-            sheet.page_setup.fitToHeight = 0
-            sheet.sheet_properties.pageSetUpPr.fitToPage = True
-            sheet.page_margins = PageMargins(
-                left=0.28, right=0.28, top=0.30, bottom=0.38,
-                header=0.12, footer=0.18,
-            )
-            sheet.print_options.horizontalCentered = True
-            sheet.print_area = (
-                f'$A$1:${get_column_letter(max(1, sheet.max_column))}'
-                f'${max(1, sheet.max_row)}'
-            )
-            sheet.oddFooter.center.text = 'Page &P of &N'
-            sheet.oddFooter.center.size = 8
-            sheet.oddFooter.center.color = '6B7280'
+        _system_page_setup(workbook)
         workbook.save(excel_path)
     finally:
         workbook.close()

@@ -201,6 +201,11 @@ class OnlineOfficeTests(TestCase):
                 pdf = self.client.get(draft['outputUrl'] + '?format=pdf&revision=2')
         self.assertEqual(pdf.status_code, 200)
         self.assertEqual(pdf.data, pdf_content)
+        with patch('online_office._api') as repeat:
+            cached = self.client.get(draft['outputUrl'] + '?format=pdf&revision=2&download=1')
+            self.assertEqual(cached.data, pdf_content)
+            self.assertIn('attachment', cached.headers['Content-Disposition'])
+            repeat.assert_not_called()
         converter_source = local_url(convert.call_args.args[1]['url'])
         self.assertEqual(self.anon.get(converter_source).data, changed)
 

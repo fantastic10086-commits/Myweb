@@ -2,6 +2,15 @@
 {% block title %}在线 Excel · {{ pi.pi_number }}{% endblock %}
 {% block main_navigation %}{% endblock %}
 {% block extra_head %}
+<script>
+    // Download the editor in parallel with the first authenticated workbook request.
+    window.officeApiReady = new Promise(resolve => {
+        const api = document.createElement('script');
+        api.src = {{ (office_url ~ '/web-apps/apps/api/documents/api.js')|tojson }};
+        api.onload = api.onerror = () => resolve(Boolean(window.DocsAPI));
+        document.head.append(api);
+    });
+</script>
 <link rel="stylesheet" href="{{ url_for('static', filename='pi_online_office.css', v='20261204-toolbar') }}">
 {% endblock %}
 {% block content %}
@@ -110,6 +119,5 @@
         </div>
     </div>
 </section>
-<script src="{{ office_url }}/web-apps/apps/api/documents/api.js" defer></script>
-<script src="{{ url_for('static', filename='pi_online_office.js', v='20261204-toolbar') }}" defer></script>
+<script src="{{ url_for('static', filename='pi_online_office.js', v='20261219-open') }}" defer></script>
 {% endblock %}

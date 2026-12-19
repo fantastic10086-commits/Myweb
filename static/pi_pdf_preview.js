@@ -1,10 +1,12 @@
 // Display the same PDF bytes produced by the direct export endpoint.
 (function () {
-    let revision = 0;
+    let revision = 0, pending;
     let objectUrl = null;
     const modal = document.getElementById('piPreviewModal');
     const body = document.getElementById('piPreviewBody');
     function release() {
+        pending?.abort();
+        pending = null;
         body.replaceChildren();
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         objectUrl = null;
@@ -13,10 +15,11 @@
     window.previewPI = async function (id) {
         const current = ++revision;
         release();
-        body.textContent = '正在生成导出 PDF，请稍候……';
+        pending = new AbortController();
+        body.textContent = '正在读取 PDF…';
         bootstrap.Modal.getOrCreateInstance(modal).show();
         try {
-            const response = await fetch('/pi/' + id + '/download?inline=1', {cache: 'no-store'});
+            const response = await fetch('/pi/' + id + '/download?inline=1', {cache: 'no-store', signal: pending.signal});
             if (!response.ok || !(response.headers.get('Content-Type') || '').includes('application/pdf')) {
                 const error = await response.json().catch(() => ({}));
                 throw new Error(error.error || '无法加载 PDF，请确认登录状态后重试。');
@@ -27,7 +30,7 @@
             objectUrl = URL.createObjectURL(new File([blob], filename, {type: 'application/pdf'}));
             body.replaceChildren();
             const link = document.createElement('a');
-            link.href = response.url;
+            link.href = objectUrl;
             link.target = '_blank';
             link.rel = 'noopener';
             link.className = 'btn btn-sm btn-outline-primary mb-2';

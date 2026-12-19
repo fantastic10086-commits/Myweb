@@ -67,10 +67,11 @@ from online_office import migrate_office_draft_versions, online_office_enabled, 
 from list_preferences import FILTERS as LIST_FILTERS, register_filter_reset
 from order_list_sorting import order_page, sort_order_list
 from order_activity import effective_order_updates
+from pdf_cache import pdf_cache
 from pdf_generator import generate_pi_pdf
 from excel_generator import generate_pi_excel
 from document_export import (
-    PLACEHOLDER_GROUPS, TemplateError, apply_system_default_page_setup,
+    PLACEHOLDER_GROUPS, TemplateError, pdf_render_key,
     _company_name, _company_address,
     convert_excel_to_pdf,
     create_placeholder_template,
@@ -9323,8 +9324,8 @@ def pi_edit(id):
 
     def render_edit_page():
         current_version = pi.version or 1
-        export_url = url_for('pi_export', id=pi.id,
-                             source_version=current_version if online_office_enabled() else None)
+        export_url = (url_for('online_office.index', pi_id=pi.id, source_version=current_version)
+                      if online_office_enabled() else url_for('pi_export', id=pi.id))
         show_export_prompt = request.method == 'GET' and request.args.get('saved_version', type=int) == current_version
         response = make_response(render_template(
             'pi_edit.html', pi=pi, customers=customers, return_to=return_to,
@@ -9898,19 +9899,34 @@ def _render_pi_export(export_pi, template, output_format, work_dir, preview=Fals
 
     template_path = _template_file_path(template)
     excel_path = os.path.join(work_dir, f'{safe_number}.xlsx')
+    pdf_path = os.path.join(work_dir, f'{safe_number}.pdf')
+    needs_pdf = preview or output_format == 'pdf'
+
+    def render_key():
+        return pdf_render_key(export_pi, template, template_path, salesperson_info, app.config['UPLOAD_DIR'])
+
+    key = render_key() if needs_pdf and not live_calculations else None
+    cached = pdf_cache.get(key) if key else None
+    if cached is not None:
+        with open(pdf_path, 'wb') as output:
+            output.write(cached)
+        return pdf_path, 'application/pdf'
+
     render_excel_template(
         template_path, export_pi, excel_path,
         salesperson_info=salesperson_info,
         upload_dir=app.config['UPLOAD_DIR'],
         fit_contract_text=(template.code == 'trade-contract'),
         live_calculations=live_calculations,
+        system_layout=template.code == 'system-default',
     )
-    if template.code == 'system-default':
-        apply_system_default_page_setup(excel_path)
-    if output_format == 'xlsx' and not preview:
+    if not needs_pdf:
         return excel_path, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    pdf_path = os.path.join(work_dir, f'{safe_number}.pdf')
     convert_excel_to_pdf(excel_path, pdf_path)
+    # Do not associate an in-flight conversion with replaced images or templates.
+    if key and os.path.getsize(pdf_path) <= pdf_cache.max_bytes and key == render_key():
+        with open(pdf_path, 'rb') as output:
+            pdf_cache.put(key, output.read())
     return pdf_path, 'application/pdf'
 
 
@@ -9933,9 +9949,12 @@ def _generate_default_pi_documents(pi):
         pdf_source, _ = _render_pi_export(
             export_pi, template, 'pdf', work_dir, preview=False
         )
-        excel_source, _ = _render_pi_export(
-            export_pi, template, 'xlsx', work_dir, preview=False
-        )
+        # On a cache miss the exact workbook used for conversion is already here.
+        excel_source = os.path.join(work_dir, f'{safe_number}.xlsx')
+        if not os.path.isfile(excel_source):
+            excel_source, _ = _render_pi_export(
+                export_pi, template, 'xlsx', work_dir, preview=False
+            )
         filenames = (f'{safe_number}.pdf', f'{safe_number}.xlsx')
         for source, filename in zip((pdf_source, excel_source), filenames):
             temporary_target = os.path.join(

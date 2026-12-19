@@ -15,7 +15,8 @@ import jwt
 
 from document_export import TemplateError
 from export_filenames import order_filename
-from models import DocumentTemplate, OfficeExportDraft, PI, User, db
+from models import DocumentTemplate, OfficeExportDraft, PI, PIItem, User, db
+from pdf_cache import pdf_cache
 from office_pdf_images import prepare_pdf_workbook
 
 
@@ -289,6 +290,9 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
         if draft is None or reset_key:
             if source_version and source_version != (pi.version or 1):
                 return jsonify(error=stale_source), 409
+            # Fetch products in one query only when building a new workbook.
+            pi = PI.query.options(db.joinedload(PI.customer),
+                                  db.selectinload(PI.items).joinedload(PIItem.product)).filter_by(id=pi_id).one()
             try:
                 with TemporaryDirectory(prefix='pi-office-') as work_dir:
                     workbook = _valid_workbook(build_workbook(pi, template, work_dir, request.form))
@@ -400,6 +404,11 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
         if format == 'xlsx':
             return _file_response(draft.workbook, draft.filename, XLSX)
         name = draft.filename.removesuffix('.xlsx') + '.pdf'
+        editor_key, revision = draft.key, draft.revision
+        key = ('office', draft.user_id, draft.id, editor_key, revision)
+        cached = pdf_cache.get(key)
+        if cached is not None:
+            return _file_response(cached, name, 'application/pdf', attachment=request.args.get('download') == '1')
         conversion = _api('converter', {
             'async': False, 'filetype': 'xlsx', 'outputtype': 'pdf',
             'key': f'{draft.id}-{draft.revision}-photos-v1', 'title': draft.filename,
@@ -411,6 +420,10 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
         pdf = _fetch(file_url)
         if not pdf.startswith(b'%PDF-'):
             raise OfficeError('编辑服务未返回有效的 PDF 文件。')
+        db.session.refresh(draft)
+        if draft.revision != revision or draft.key != editor_key or draft.save_state == 'pending':
+            return jsonify(error='副本正在保存或已更新，请重新生成。'), 409
+        pdf_cache.put(key, pdf)
         return _file_response(pdf, name, 'application/pdf', attachment=request.args.get('download') == '1')
 
     app.register_blueprint(bp)

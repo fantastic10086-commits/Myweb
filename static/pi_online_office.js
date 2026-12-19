@@ -123,7 +123,10 @@
 
     function openTemplate(button, rebuild = '') {
         return run(async () => {
-            if (!window.DocsAPI) throw new Error('在线编辑服务暂不可用，请刷新页面后重试。');
+            if (!rebuild && ready && button.classList.contains('active')) {
+                setView(false);
+                return;
+            }
             if (dirty && session && !rebuild) await saveCopy();
             setStatus('正在打开模板…');
             const form = new URLSearchParams({ source_version: root.dataset.sourceVersion });
@@ -145,6 +148,10 @@
                 form.set('reset_revision', current.revision);
             }
             const next = await post(root.dataset.openUrl, form);
+            if (!window.DocsAPI) {
+                setStatus('正在加载在线编辑器…');
+                if (!await window.officeApiReady) throw new Error('在线编辑服务暂不可用，请刷新页面后重试。');
+            }
             if (rebuild === 'original') sourceForm.reset();
             const versions = next.draftVersions || [];
             versionSelect.replaceChildren(...versions.map(version =>
