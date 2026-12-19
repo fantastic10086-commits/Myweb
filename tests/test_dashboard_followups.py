@@ -50,3 +50,19 @@ class DashboardFollowUps(unittest.TestCase):
             self.assertEqual(db.session.get(Customer, buyer_id).next_follow_up_date,
                              entry.next_follow_up_date)
         self.assertNotIn('逾期 8 天', self.client.get('/').get_data(as_text=True))
+
+    def test_owner_visible_only_on_admin_dashboard(self):
+        with fixture.application.app.app_context():
+            for owner, days in [('Alice', 0), ('Bob', 1)]:
+                db.session.add(Customer(name=f'Reminder {owner}', salesperson=owner,
+                                        next_follow_up_date=date.today()-timedelta(days=days)))
+            db.session.commit()
+        sales = self.client.get('/').text
+        self.assertIn('Reminder Alice', sales)
+        self.assertNotIn('Reminder Bob', sales)
+        self.assertNotIn('title="负责业务员"', sales)
+        self.h.login('admin-test')
+        admin = self.client.get('/').text
+        for owner in ('Alice', 'Bob'):
+            self.assertIn(f'Reminder {owner}', admin)
+            self.assertIn(f'业务员</span>{owner}</span>', admin)

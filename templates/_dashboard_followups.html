@@ -15,7 +15,10 @@
                     <a href="{{ url_for('customer_detail', id=c.id, _anchor='follow-ups') }}"
                        class="d-flex gap-2 align-items-center text-body text-decoration-none" style="flex:1 1 12rem;min-width:0;overflow-wrap:anywhere">
                         <span class="flex-grow-1">{{ c.name }}</span>
-                        <span class="small text-muted" style="flex:0 0 32%">{{ c.country or '—' }}</span>
+                        {% if is_admin %}
+                        <span class="small text-primary" style="flex:0 0 23%" title="负责业务员"><span class="visually-hidden">业务员</span>{{ c.salesperson or '未分配' }}</span>
+                        {% endif %}
+                        <span class="small text-muted" style="flex:0 0 {{ '21%' if is_admin else '32%' }}">{{ c.country or '—' }}</span>
                     </a>
                     {% if key == 'overdue' %}
                     <div class="ms-auto d-flex gap-2 align-items-center">
