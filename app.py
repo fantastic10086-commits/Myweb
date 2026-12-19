@@ -359,6 +359,19 @@ def _customs_missing_products(pi):
     return missing
 
 
+def _customs_packing_hint(pi):
+    packing = pi.packing_list
+    if not packing or not packing.is_completed or not packing.boxes:
+        return '装箱资料待补充，可先保存草稿并导出。'
+    if any(
+        min(box.net_weight or 0, box.gross_weight or 0,
+            box.length_cm or 0, box.width_cm or 0, box.height_cm or 0) <= 0
+        for box in packing.boxes
+    ):
+        return '装箱单重量或尺寸待补充，可先保存草稿并导出。'
+    return ''
+
+
 def _customs_data_from_document(document):
     if not document or not document.data_json:
         return {}
@@ -8056,6 +8069,7 @@ def customs_document_edit(pi_id):
         'customs_document.html', pi=pi, document=document, data=data,
         confirmed=confirmed, packing_outdated=packing_outdated,
         missing_products=missing_products, packing_ready=packing_ready,
+        customs_packing_hint=_customs_packing_hint(pi),
         field_labels=CUSTOMS_DOCUMENT_LABELS,
     ))
     response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
@@ -8814,6 +8828,7 @@ def api_pi_customs_declaration(id):
             'success': True,
             'pi_number': pi.pi_number,
             'customs_required': pi.customs_required,
+            'packing_hint': _customs_packing_hint(pi),
             'freight_forwarder': pi.freight_forwarder or '',
             'no_expenses': bool(pi.dispatch_no_expenses),
             'note': pi.customs_note or '',
@@ -9227,6 +9242,7 @@ def pi_edit(id):
             'pi_edit.html', pi=pi, customers=customers,
             existing_items=existing_items, preload_products=preload,
             downstream_impact=downstream_impact,
+            customs_packing_hint=_customs_packing_hint(pi),
             export_url=export_url, show_export_prompt=show_export_prompt,
         ))
         response.headers['Cache-Control'] = 'no-store'

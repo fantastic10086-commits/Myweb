@@ -53,10 +53,11 @@
                 <a id="customsFolderLink" class="small d-none" target="_blank">打开客户订单文件资料</a>
             </div>
             <small class="text-muted" id="customsRecordMeta">正在读取记录……</small>
-            <div class="d-flex flex-wrap gap-2 mt-3">
-            <a href="#" class="btn btn-outline-success d-none" id="customsDocumentsBtn">
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+            <a href="{{ url_for('customs_document_edit', pi_id=pi.id) if dispatch_page else '#' }}" class="btn btn-outline-success" id="customsDocumentsBtn" aria-describedby="customsPackingHint">
                 <i class="bi bi-file-earmark-spreadsheet me-1"></i>制作报关资料
             </a>
+            <small class="text-warning-emphasis" id="customsPackingHint" role="status">正在读取装箱资料状态……</small>
             </div>
             </div>
             <div class="tab-pane" id="dispatchExpensesPane" role="tabpanel" aria-labelledby="dispatchExpensesTab">

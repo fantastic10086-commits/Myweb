@@ -53,6 +53,9 @@
                 {{ '产品报关信息完整' if not missing_products else ('缺少信息：' ~ (missing_products|join('、'))) }}
             </span>
         </div>
+        {% if customs_packing_hint %}
+        <div class="small text-warning-emphasis mt-2">{{ customs_packing_hint }}</div>
+        {% endif %}
         <div class="small text-muted mt-2">
             草稿导出使用最新装箱数据。正式确认会保存当时的资料，装箱变更后可重新核对和确认。
         </div>

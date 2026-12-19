@@ -232,6 +232,7 @@ class SecuritySmokeTests(unittest.TestCase):
             self.login('alice')
             path = f'/pi/{pi_id}/customs-documents'
             form_html = self.client.get(path).get_data(as_text=True)
+            self.assertEqual(self.client.get(f'/api/pi/{pi_id}/customs-declaration').get_json()['packing_hint'], '')
             for field in (
                 'customs_freight_amount', 'customs_insurance_amount',
                 'customs_misc_amount',
@@ -385,7 +386,7 @@ class SecuritySmokeTests(unittest.TestCase):
                 pi_number='PI-CUSTOMS-DRAFT-001',
                 customer_id=self.alice_customer,
                 salesperson='Alice', currency='USD', total_amount=10,
-                customs_required=True,
+                customs_required=None,
             )
             db.session.add(pi)
             db.session.flush()
@@ -406,6 +407,12 @@ class SecuritySmokeTests(unittest.TestCase):
         try:
             self.login('alice')
             path = f'/pi/{pi_id}/customs-documents'
+            edit_html = self.client.get(f'/pi/{pi_id}/edit').get_data(as_text=True)
+            self.assertIn(f'href="{path}"', edit_html)
+            self.assertIn('装箱资料待补充，可先保存草稿并导出。', edit_html)
+            declaration = self.client.get(f'/api/pi/{pi_id}/customs-declaration').get_json()
+            self.assertIn('装箱资料待补充', declaration['packing_hint'])
+            self.assertIsNone(declaration['customs_required'])
             response = self.client.post(path, data={
                 **values, 'csrf_token': self.token(path),
                 'version': '0', 'action': 'save',

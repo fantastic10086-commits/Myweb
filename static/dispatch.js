@@ -156,7 +156,6 @@ async function saveDispatch(complete, next, confirmNoExpenses) {
         renderShippingRecord(result, savedAction.new_batch ? 'latest' : savedAction.batch_id);
         document.getElementById('extraExpenseRows').replaceChildren();
         await openExpense(currentCustomsPiId, document.getElementById('customsPINumber').textContent);
-        document.getElementById('customsDocumentsBtn').classList.toggle('d-none', !document.getElementById('customsRequiredYes').checked);
         document.getElementById('customsRecordMeta').textContent = '信息已保存。';
         document.getElementById('dispatchSaveMessage').textContent = savedAction.action === 'confirm_no_expenses'
             ? '已确认无费用产生，可点击下一步'
@@ -382,8 +381,8 @@ function openCustomsRecord(piId, piNumber) {
     document.getElementById('customsForwarder').value = '';
     document.querySelectorAll('#customsForwarder option[data-historical]').forEach(option => option.remove());
     document.getElementById('customsFields').disabled = true;
-    document.getElementById('customsDocumentsBtn').classList.add('d-none');
     document.getElementById('customsDocumentsBtn').href = '/pi/' + piId + '/customs-documents';
+    document.getElementById('customsPackingHint').textContent = '正在读取装箱资料状态……';
     document.getElementById('customsRecordMeta').textContent = '正在读取记录……';
     document.getElementById('customsModalError').classList.add('d-none');
     var fullLink = document.getElementById('dispatchFullPageLink');
@@ -407,16 +406,18 @@ function openCustomsRecord(piId, piNumber) {
                 forwarderSelect.add(option);
             }
             forwarderSelect.value = forwarder;
-            document.getElementById('customsDocumentsBtn').classList.toggle(
-                'd-none', result.data.customs_required !== true
-            );
+            document.getElementById('customsPackingHint').textContent = result.data.packing_hint || '';
             document.getElementById('customsRecordMeta').textContent = result.data.recorded_at
                 ? '最近登记：' + (result.data.recorded_by || '未知用户') + ' · ' + result.data.recorded_at
                 : '尚未登记。';
             document.getElementById('customsFields').disabled = false;
             updateDispatchButtons();
         })
-        .catch(function(error) { customsError(error.message || '读取报关记录失败。'); }));
+        .catch(function(error) {
+            if (currentCustomsPiId !== piId) return;
+            document.getElementById('customsPackingHint').textContent = '可进入报关资料核对装箱情况。';
+            customsError(error.message || '读取报关记录失败。');
+        }));
     return Promise.all(reads);
 }
 function clearExpenseAttachment() {
