@@ -91,6 +91,7 @@
                         <li><a class="dropdown-item" href="{{ url_for('profile') }}"><i class="bi bi-person-circle"></i> 我的资料</a></li>
                         <li><hr class="dropdown-divider"></li>
                         {% if is_admin %}
+                        <li><a class="dropdown-item" href="{{ url_for('analysis_center') }}"><i class="bi bi-bar-chart-line"></i> 分析中心</a></li>
                         <li><a class="dropdown-item" href="{{ url_for('admin_center') }}"><i class="bi bi-grid"></i> 管理中心</a></li>
                         {% else %}
                         <li><a class="dropdown-item" href="{{ url_for('account_list') }}"><i class="bi bi-bank"></i> 收款账户与币种</a></li>

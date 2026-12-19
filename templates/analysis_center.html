@@ -1,0 +1,102 @@
+{% extends 'base.html' %}
+{% block title %}分析中心{% endblock %}
+{% block extra_head %}
+<style>
+.analysis .card {border:0; box-shadow:0 2px 6px #17334e10}
+.analysis .metric {border-top:3px solid var(--accent); height:100%}
+.analysis .metric b {color:var(--accent); font-size:clamp(1.2rem,2vw,1.75rem)}
+.analysis .table {font-variant-numeric:tabular-nums;white-space:nowrap;margin:0}
+.analysis .table>:not(caption)>*>* {padding:.72rem .95rem;vertical-align:middle}
+.analysis .table th {color:#52647a;font-weight:500;background:#f7f9fc;font-size:.88rem}
+.analysis .bar {height:6px;border-radius:4px;background:#e8eff8;min-width:90px;overflow:hidden}
+.analysis .bar i {display:block;height:100%;background:#2878dd;border-radius:4px}
+.analysis .lead-market {background:#ebf4ff;color:#15589d;border-radius:.4rem;padding:.28rem .5rem}
+.analysis .card-header {background:white;padding:1rem;font-weight:600}
+.analysis .table-responsive {max-height:30rem}
+.analysis thead {position:sticky;top:0;z-index:1}
+</style>
+{% endblock %}
+{% macro money(n) %}{{ "{:,.2f}".format(n) }}{% endmacro %}
+{% macro percent(n, base) %}{{ "%.1f"|format(100*n/base if base else 0) }}%{% endmacro %}
+{% macro bar(n, base) %}
+<div class="bar mt-1"><i style="width:{{ percent(n,base) }}"></i></div>
+{% endmacro %}
+{% macro link(market, seller) %}{{ url_for('analysis_center',date_from=start or '',date_to=end or '',unit=unit,country=market,sp=seller) }}{% endmacro %}
+{% block content %}
+<div class="analysis">
+    <h2><i class="bi bi-bar-chart-line me-2"></i>分析中心</h2>
+    <p class="text-muted">按实际到账日统计回款（USD），含部分回款。未填到账日时按北京时间登记日统计。国家取自当前客户档案，业务员取自 PI。</p>
+    <form class="card p-3 mb-4" method="get">
+        <div class="row g-2 align-items-end">
+            {% for key,label,value in [('date_from','开始日期',start),('date_to','结束日期',end)] %}
+            <div class="col-6 col-lg"><label for="{{ key }}" class="form-label">{{ label }}</label>
+                <input class="form-control" type="date" id="{{ key }}" name="{{ key }}" value="{{ value or '' }}"></div>
+            {% endfor %}
+            {% for key,label,choices,selected in [('country','国家 / 地区',countries,country),('sp','业务员',sellers,sp)] %}
+            <div class="col-6 col-lg"><label for="{{ key }}" class="form-label">{{ label }}</label>
+                <select class="form-select" id="{{ key }}" name="{{ key }}"><option value="">全部</option>
+                    {% for name in choices %}<option {% if name == selected %}selected{% endif %}>{{ name }}</option>{% endfor %}
+                </select></div>
+            {% endfor %}
+            <div class="col-5 col-lg"><label class="form-label" for="unit">趋势分组</label>
+                <select class="form-select" id="unit" name="unit">{% for key,label in units.items() %}<option value="{{ key }}" {% if unit==key %}selected{% endif %}>按{{ label }}</option>{% endfor %}</select></div>
+            <div class="col-auto"><button class="btn btn-primary">筛选</button> <a href="{{ url_for('analysis_center') }}" class="btn btn-outline-secondary">重置</a></div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mt-3">
+        {% for label,(a,b) in shortcuts.items() %}
+            <a class="btn btn-sm {{ 'btn-primary' if (a,b)==(start,end) else 'btn-light' }}" href="{{ url_for('analysis_center',date_from=a or '',date_to=b or '',unit=unit,country=country,sp=sp) }}">{{ label }}</a>
+        {% endfor %}
+        </div>
+    </form>
+    {% if not total.receipts %}
+    <div class="card text-center p-5 text-muted">所选条件下没有回款记录，请调整日期或筛选条件。</div>
+    {% else %}
+    <div class="row g-3 mb-4">
+        {% for title,value,color in [('回款总额 · USD',money(total.usd),'#1465cb'),('成交国家 / 地区',market_count,'#087f71'),('成交客户',total.customers|length,'#5145b5'),('有回款的 PI',total.orders|length,'#16678c')] %}
+        <div class="col-6 col-lg-3"><div class="card metric p-3" style="--accent:{{ color }}"><span class="small text-muted">{{ title }}</span><b class="text-break">{{ value }}</b></div></div>
+        {% endfor %}
+    </div>
+    <div class="card mb-4">
+        <div class="card-header d-flex flex-wrap align-items-center gap-2">成交国家 / 地区排名
+            <span class="ms-auto text-muted small fw-normal">点击国家查看对应客户与业务员</span></div>
+        <div class="table-responsive"><table class="table table-hover text-end">
+            <thead><tr><th class="text-start">国家 / 地区</th><th>回款额（USD）</th><th>回款占比</th><th>客户数</th><th>PI 数</th><th>回款笔数</th></tr></thead>
+            <tbody>{% for name,g in markets %}
+            <tr><td class="text-start"><span class="text-muted me-3">{{ loop.index }}</span><a class="fw-semibold" href="{{ link(name,sp) }}">{{ name }}</a></td>
+                <td class="fw-semibold">{{ money(g.usd) }}</td><td style="width:24%">{{ percent(g.usd,total.usd) }}{{ bar(g.usd,total.usd) }}</td>
+                <td>{{ g.customers|length }}</td><td>{{ g.orders|length }}</td><td>{{ g.receipts }}</td></tr>
+            {% endfor %}</tbody>
+        </table></div>
+    </div>
+    <div class="card mb-4">
+        <div class="card-header">回款趋势与主要市场 <span class="small fw-normal text-muted ms-2">仅列有回款的时段，各期按回款额取前三名</span></div>
+        <div class="table-responsive"><table class="table table-hover text-end">
+            <thead><tr><th class="text-start">时段</th><th>回款额（USD）</th><th>客户数</th><th>PI 数</th><th class="text-start">主要市场 · 当期占比</th></tr></thead>
+            <tbody>{% for period,g,top in periods %}
+            <tr><td class="text-start fw-semibold">{{ period }}</td><td style="width:20%">{{ money(g.usd) }}{{ bar(g.usd,peak) }}</td>
+                <td>{{ g.customers|length }}</td><td>{{ g.orders|length }}</td>
+                <td class="text-start">{% for name,m in top %}<span class="me-3 {{ 'lead-market' if loop.first }}">{{ name }} {{ percent(m.usd,g.usd) }}</span>{% else %}未填写{% endfor %}</td></tr>
+            {% endfor %}</tbody>
+        </table></div>
+    </div>
+    <div class="row g-3">
+        {% for title,groups in [('客户回款前十',buyers),('业务员表现',team)] %}
+        {% set clients=loop.first %}
+        <div class="col-xl-6"><div class="card">
+            <div class="card-header">{{ title }}</div>
+            <div class="table-responsive"><table class="table table-hover text-end">
+                <thead><tr><th class="text-start">{{ '客户' if clients else '业务员' }}</th><th>PI 数</th><th>回款额（USD）</th><th>占比</th></tr></thead>
+                <tbody>{% for name,g in groups %}
+                <tr><td class="text-start text-wrap text-break" style="min-width:10rem">
+                    {% if clients %}{% if name[3] %}<a href="{{ url_for('customer_detail',id=name[2]) }}">{{ name[0] }}</a>{% else %}{{ name[0] }}{% endif %}<small class="d-block text-muted">{{ name[1] }}</small>
+                    {% else %}<a href="{{ link(country,name) }}">{{ name }}</a>{% endif %}</td>
+                    <td>{{ g.orders|length }}</td><td>{{ money(g.usd) }}</td><td>{{ percent(g.usd,total.usd) }}</td></tr>
+                {% endfor %}</tbody>
+            </table></div>
+        </div></div>
+        {% endfor %}
+    </div>
+    <p class="text-muted small mt-3">每笔回款按回款统计的汇率折算。客户和 PI 在各时段内分别去重，跨期可能重复。未填写国家的回款计入总额，未填写项不计入国家数量。</p>
+    {% endif %}
+</div>
+{% endblock %}

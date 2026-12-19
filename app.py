@@ -4189,6 +4189,45 @@ def performance_receipts():
     return query, received_on
 
 
+@app.get('/admin/analysis')
+@admin_required
+def analysis_center():
+    from sqlalchemy.orm import Load
+    from sales_analysis import ranges, summarize
+
+    shortcuts = ranges(department_today())
+    unit = request.args.get('unit', 'month')
+    units = {'day': '日', 'month': '月', 'quarter': '季度', 'year': '年'}
+    if unit not in units:
+        abort(400)
+    country = normalize_country(request.args.get('country', ''))
+    sp = request.args.get('sp', '').strip()
+    start, end = shortcuts['今年']
+    if 'date_from' in request.args or 'date_to' in request.args:
+        try:
+            start, end = (date.fromisoformat(request.args[key]) if request.args.get(key) else None
+                          for key in ('date_from', 'date_to'))
+            if start and end and start > end:
+                raise ValueError
+        except ValueError:
+            flash('日期范围无效，请检查开始和结束日期。', 'warning')
+            return redirect(url_for('analysis_center'))
+    query, received = performance_receipts()
+    if start:
+        query = query.filter(received >= start)
+    if end:
+        query = query.filter(received <= end)
+    rows = query.options(
+        Load(Payment).load_only(Payment.amount, Payment.performance_usd_rate),
+        Load(PI).load_only(PI.customer_id, PI.salesperson, PI.currency, PI.eur_usd_rate,
+                           PI.currency_usd_rate, PI.exchange_rate),
+        joinedload(PI.customer).load_only(Customer.name, Customer.country, Customer.deleted_at),
+    )
+    return render_template('analysis_center.html', shortcuts=shortcuts, start=start, end=end,
+                           units=units, unit=unit, country=country, sp=sp,
+                           **summarize(rows, unit, country, sp))
+
+
 @app.route('/sales-stats')
 @login_required
 def sales_stats():
