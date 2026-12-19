@@ -59,6 +59,8 @@ class Customer(db.Model):
     historical_deal_note = db.Column(db.Text, default='')
     image = db.Column(db.String(500), default='')
     notes = db.Column(db.Text, default='')
+    source_id = db.Column(db.Integer, db.ForeignKey('field_options.id'), nullable=True, index=True)
+    source_option = db.relationship('FieldOption')
     customer_type_id = db.Column(
         db.Integer, db.ForeignKey('customer_types.id'), nullable=True, index=True,
     )

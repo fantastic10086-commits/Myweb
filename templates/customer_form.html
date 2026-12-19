@@ -79,6 +79,7 @@
                                 {% endfor %}
                             </select>
                         </div>
+                        <div class="col-sm-6 col-lg-12">{% from '_customer_source.html' import source_select %}{{ source_select(source_options, customer.source_id if customer else none) }}</div>
                         <div class="col-sm-6 col-lg-12">
                             <label for="customer_type_id" class="form-label">客户类型</label>
                             {% if is_admin %}

@@ -11,6 +11,7 @@
             <input class="form-control form-control-sm" type="text" id="inlineCustomerCountry" name="country" maxlength="100"
                    list="country_list" autocomplete="off" value="{{ customer.country or '' }}">
         </div>
+        <div>{% from '_customer_source.html' import source_select %}{{ source_select(source_options, customer.source_id) }}</div>
         <details id="customerInlineContactDetails">
             <summary class="fw-semibold text-primary">联系人{% if customer.contact_entries %}（{{ customer.contact_entries|length }}）{% endif %}</summary>
             <fieldset id="customerInlineContacts" class="mt-2">

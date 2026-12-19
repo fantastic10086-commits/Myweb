@@ -5,7 +5,7 @@
 <div class="row mb-3 align-items-center">
     <div class="col">
         <h2><i class="bi bi-ui-checks-grid me-2"></i>字段选项</h2>
-        <p class="text-muted mb-0">维护客户类型、贸易条款、交货期、货代和费用类别。</p>
+        <p class="text-muted mb-0">维护客户类型、客户来源、贸易条款、交货期、货代和费用类别。</p>
     </div>
 </div>
 
@@ -110,6 +110,7 @@
 </div>
 
 {% for field_key, title, description, placeholder, options in [
+    ('customer_source', '客户来源', '改名会同步更新客户和分析中心。已有客户使用的来源不能删除。', '例如：行业展会', source_options),
     ('price_terms', '贸易条款', '管理 PI 中的贸易条款。新建和编辑 PI 时可从列表选择，也可临时手动输入。', '例如：FOB Shanghai', price_terms_options),
     ('freight_forwarder', '货代', '维护报关发货使用的货代选项；删除选项不影响历史订单记录。', '例如：上海夏梅', freight_forwarder_options),
     ('delivery_time', '交货期', '管理 PI 中的交货时间。历史 PI 保留当时内容，修改选项不会回写旧单。', '例如：15-20 days after receipt of payment', delivery_time_options)
@@ -150,7 +151,7 @@
 {% block extra_scripts %}
 <script>
 function confirmFieldOptionDelete(form) {
-    return confirm('确定删除选项“' + form.dataset.value + '”吗？\n历史 PI 中已经保存的内容不会改变。');
+    return confirm('确定删除选项“' + form.dataset.value + '”吗？\n已使用的客户来源会保留，历史 PI 内容不受影响。');
 }
 </script>
 {% endblock %}

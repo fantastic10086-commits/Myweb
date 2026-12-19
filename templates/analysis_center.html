@@ -21,7 +21,24 @@
 {% macro bar(n, base) %}
 <div class="bar mt-1"><i style="width:{{ percent(n,base) }}"></i></div>
 {% endmacro %}
-{% macro link(market, seller) %}{{ url_for('analysis_center',date_from=start or '',date_to=end or '',unit=unit,country=market,sp=seller) }}{% endmacro %}
+{% macro link(market, seller) %}{{ url_for('analysis_center',date_from=start or '',date_to=end or '',unit=unit,country=market,sp=seller,source=source) }}{% endmacro %}
+{% macro source_table() %}
+<div class="card mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between gap-2">客户来源分析
+        <a class="small fw-normal" href="{{ url_for('customer_list',source='none') }}">查看所有未填写来源的客户</a>
+    </div>
+    <div class="table-responsive"><table class="table table-hover text-end">
+        <thead><tr><th class="text-start">客户来源</th><th>新增客户</th><th>新增中已成交</th><th>新客成交率</th><th>全部成交客户</th><th>回款额（USD）</th><th>回款占比</th></tr></thead>
+        <tbody>{% for key,g,count,converted in channels %}
+            <tr><td class="text-start text-wrap text-break" style="min-width:8rem"><a href="{{ url_for('analysis_center', date_from=start or '', date_to=end or '', unit=unit, country=country, sp=sp, source=key) }}">{{ sources.get(key,'未填写') }}</a></td>
+                <td>{{ count }}</td><td>{{ converted }}</td><td>{{ percent(converted,count) if count else '—' }}</td>
+                <td>{{ g.customers|length }}</td><td>{{ money(g.usd) }}</td>
+                <td>{{ percent(g.usd,total.usd) if total.usd else '—' }}{{ bar(g.usd,total.usd) }}</td></tr>
+        {% endfor %}</tbody>
+    </table></div>
+    <div class="card-body small text-muted">新客成交率 = 期间新增且有回款的客户数 ÷ 期间新增客户数。新增按北京时间建档日期和当前负责人统计，回款按 PI 业务员统计。全部成交客户和回款额包含老客户，来源以当前档案为准。</div>
+</div>
+{% endmacro %}
 {% block content %}
 <div class="analysis">
     <h2><i class="bi bi-bar-chart-line me-2"></i>分析中心</h2>
@@ -38,16 +55,22 @@
                     {% for name in choices %}<option {% if name == selected %}selected{% endif %}>{{ name }}</option>{% endfor %}
                 </select></div>
             {% endfor %}
+            <div class="col-6 col-lg"><label class="form-label" for="source">客户来源</label>
+                <select class="form-select" name="source" id="source"><option value="">全部</option>
+                    {% for key,label in sources.items() %}<option value="{{ key }}" {% if source==key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+            </div>
             <div class="col-5 col-lg"><label class="form-label" for="unit">趋势分组</label>
                 <select class="form-select" id="unit" name="unit">{% for key,label in units.items() %}<option value="{{ key }}" {% if unit==key %}selected{% endif %}>按{{ label }}</option>{% endfor %}</select></div>
             <div class="col-auto"><button class="btn btn-primary">筛选</button> <a href="{{ url_for('analysis_center') }}" class="btn btn-outline-secondary">重置</a></div>
         </div>
         <div class="d-flex flex-wrap gap-2 mt-3">
         {% for label,(a,b) in shortcuts.items() %}
-            <a class="btn btn-sm {{ 'btn-primary' if (a,b)==(start,end) else 'btn-light' }}" href="{{ url_for('analysis_center',date_from=a or '',date_to=b or '',unit=unit,country=country,sp=sp) }}">{{ label }}</a>
+            <a class="btn btn-sm {{ 'btn-primary' if (a,b)==(start,end) else 'btn-light' }}" href="{{ url_for('analysis_center',date_from=a or '',date_to=b or '',unit=unit,country=country,sp=sp,source=source) }}">{{ label }}</a>
         {% endfor %}
         </div>
     </form>
+    {% if channels and not total.receipts %}{{ source_table() }}{% endif %}
     {% if not total.receipts %}
     <div class="card text-center p-5 text-muted">所选条件下没有回款记录，请调整日期或筛选条件。</div>
     {% else %}
@@ -68,6 +91,7 @@
             {% endfor %}</tbody>
         </table></div>
     </div>
+    {{ source_table() }}
     <div class="card mb-4">
         <div class="card-header">回款趋势与主要市场 <span class="small fw-normal text-muted ms-2">仅列有回款的时段，各期按回款额取前三名</span></div>
         <div class="table-responsive"><table class="table table-hover text-end">

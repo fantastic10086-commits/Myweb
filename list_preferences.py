@@ -5,7 +5,7 @@ REPORT = {'page', 'salesperson', 'date_from', 'date_to', 'preset'}
 FILTERS = {
     'customer_detail': {'pi_number','date_from','date_to','product','amount_min','amount_max'},
     'customer_list': {'search','sort','sp','country','department','deal_min','deal_max','date_from','date_to',
-                      'customer_type','follow','has_contact','has_notes','page'},
+                      'customer_type','source','follow','has_contact','has_notes','page'},
     'product_list': {'search','filter','sort','page'},
     'pi_list': REPORT | {'pi_number','customer_name','country','department','payment_status','order_status','customs_status','freight_forwarder','tracking_no','payment_reference','stage','transition','international_freight','sort','direction'},
     'procurement_select': REPORT | {'pi_number','customer_name','country','order_status','sort','direction'},

@@ -6,6 +6,7 @@
 <table class="table table-sm mb-0 customer-info-table">
     <tr><th class="ps-0">名称</th><td class="pe-0">{{ customer.name }}</td></tr>
     <tr><th class="ps-0">国家</th><td class="pe-0">{{ customer.country or '-' }}</td></tr>
+    <tr><th class="ps-0">客户来源</th><td class="pe-0">{{ customer.source_option.value if customer.source_option else '未填写' }}</td></tr>
     <tr><th class="ps-0">联系人</th><td class="pe-0">
     {% for contact in customer.contact_entries %}
     <div class="border-bottom pb-2 mb-2"><strong>{{ contact.name or '未填写姓名' }}</strong>{% if contact.is_default %} <span class="badge bg-primary">默认</span>{% endif %}

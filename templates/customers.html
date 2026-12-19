@@ -3,7 +3,7 @@
 {% block title %}客户{% endblock %}
 
 {% block content %}
-{% set filter_args = dict(search=search, country=country_filter, department=department.id if department else none,
+{% set filter_args = dict(search=search, country=country_filter, source=source or none, department=department.id if department else none,
                           sp=sp_filter, customer_type=customer_type, follow=follow_filter,
                           has_contact=contact_filter, has_notes=notes_filter,
                           deal_min=deal_min, deal_max=deal_max, date_from=date_from, date_to=date_to) %}
@@ -30,6 +30,16 @@
                 </div>
                 <div class="col-6 col-lg-2">
                     {{ country_select("customerCountryFilter", country_filter, country_options) }}
+                </div>
+                <div class="col-6 col-lg-2">
+                    <label class="form-label small mb-1" for="customerSourceFilter">客户来源</label>
+                    <select class="form-select form-select-sm" id="customerSourceFilter" name="source">
+                        <option value="">— 全部 —</option>
+                        <option value="none" {% if source == 'none' %}selected{% endif %}>未填写</option>
+                        {% for item in source_options %}
+                        <option value="{{ item.id }}" {% if source == item.id|string %}selected{% endif %}>{{ item.value }}</option>
+                        {% endfor %}
+                    </select>
                 </div>
                 <div class="col-6 col-lg-2">
                     <label class="form-label small mb-1" for="customerTypeFilter">客户类型</label>
@@ -98,7 +108,7 @@
                     <div class="d-flex justify-content-between">
                         <label class="form-label small mb-1" for="customerDateTo">创建结束日期</label>
                         {% if search or sp_filter or customer_type or follow_filter or contact_filter or notes_filter
-                              or country_filter or department or deal_min or deal_max or date_from or date_to %}
+                              or country_filter or source or department or deal_min or deal_max or date_from or date_to %}
                         <a href="{{ url_for('customer_list', clear_filters=1) }}" class="text-danger small text-decoration-none">清除</a>
                         {% endif %}
                     </div>
@@ -127,7 +137,7 @@
                 <thead class="table-light">
                     <tr>
                         <th>名称</th>
-                        <th>国家</th>
+                        <th>国家 / 来源</th>
                         <th>联系人</th>
                         <th>业务员</th>
                         <th class="text-end">
@@ -156,7 +166,7 @@
                                 <strong class="text-truncate" style="min-width:0;">{{ c.name }}</strong>
                             </a>
                         </td>
-                        <td>{{ c.country }}</td>
+                        <td style="max-width:145px">{{ c.country }}<small class="d-block text-muted text-break">{{ c.source_option.value if c.source_option else '未填写' }}</small></td>
                         {% set contacts = c.contact_entries %}
                         {% set contact = contacts|selectattr('is_default')|first|default(contacts[0] if contacts else {}) %}
                         {% set contact_method = contact.phone or contact.whatsapp or contact.email or contact.wechat %}

@@ -1209,6 +1209,8 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="modal-body">
             <div id="qaCustError" class="alert alert-danger d-none"></div>
             <div class="mb-3"><label class="form-label">客户名称 <span class="text-danger">*</span></label><input type="text" class="form-control" id="qa_cust_name" placeholder="公司名称"></div>
+            <div class="mb-3">{% from '_customer_source.html' import source_select %}{{ source_select(source_options, none, 'qa_cust_source') }}</div>
+
             <div class="row g-2 mb-3">
                 <div class="col-md-6"><label class="form-label">国家</label><input type="text" class="form-control" id="qa_cust_country" list="country_list" autocomplete="off" placeholder="可输入中文或英文……"></div>
                 <div class="col-md-6">
@@ -1235,7 +1237,7 @@ document.addEventListener('DOMContentLoaded', function() {
     var btn = document.getElementById('quickAddCustomerSubmit'), modalEl = document.getElementById('quickAddCustomerModal'), errorEl = document.getElementById('qaCustError');
     function clear() {
         document.getElementById('qa_cust_name').value='';
-        document.getElementById('qa_cust_country').value='';
+        document.getElementById('qa_cust_country').value='';document.getElementById('qa_cust_source').value='';
         document.getElementById('qa_cust_contact').value='';
         document.getElementById('qa_cust_email').value='';resetQuickCustomerContact();
         var salesperson = document.getElementById('qa_cust_salesperson');
@@ -1253,7 +1255,7 @@ document.addEventListener('DOMContentLoaded', function() {
         var salesperson = document.getElementById('qa_cust_salesperson').value.trim();
         if (!salesperson) { errorEl.textContent='请选择业务员。'; errorEl.classList.remove('d-none'); return; }
         btn.disabled=true; btn.innerHTML='<span class="spinner-border spinner-border-sm me-1"></span>正在添加……';
-        var fd=new FormData(); fd.append('name',name); fd.append('country',document.getElementById('qa_cust_country').value.trim()); fd.append('contact_person',document.getElementById('qa_cust_contact').value.trim()); fd.append('email',document.getElementById('qa_cust_email').value.trim()); fd.append('salesperson',salesperson);
+        var fd=new FormData(); fd.append('name',name); fd.append('source_id',document.getElementById('qa_cust_source').value);fd.append('country',document.getElementById('qa_cust_country').value.trim()); fd.append('contact_person',document.getElementById('qa_cust_contact').value.trim()); fd.append('email',document.getElementById('qa_cust_email').value.trim()); fd.append('salesperson',salesperson);
         var contactError=appendQuickCustomerContact(fd);if(contactError){errorEl.textContent=contactError;errorEl.classList.remove('d-none');btn.disabled=false;btn.innerHTML='<i class="bi bi-check-lg"></i> 添加客户';return;}
         fetch('{{ url_for("api_customer_add") }}',{method:'POST',body:fd})
         .then(function(r){return r.json();})

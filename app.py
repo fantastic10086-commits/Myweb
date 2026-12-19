@@ -393,6 +393,7 @@ def _customs_packing_outdated(pi, document, data):
     )
 
 MANAGED_FIELD_LABELS = {
+    'customer_source': '客户来源',
     'shipping_note': '客户费用/折扣类型',
     'expense_category': '订单真实成本类别',
     'price_terms': '贸易条款',
@@ -441,7 +442,8 @@ def _migrate_db():
     )
     pi_exchange_rate_was_missing = 'exchange_rate' not in pi_columns_before
     expected = {
-        'customers': {'contacts': ('JSON', 'NULL'), 'historical_deal_usd': ('FLOAT', '0'), 'historical_deal_cutoff': ('DATE', 'NULL'), 'historical_deal_note': ('TEXT', "''"), 'salesperson': 'VARCHAR(100)', 'created_at': 'DATETIME', 'total_deal_usd': 'FLOAT', 'image': 'VARCHAR(500)', 'customer_type_id': ('INTEGER REFERENCES customer_types(id)', 'NULL'), 'priority_level': ('VARCHAR(20)', "'normal'"), 'follow_up_status': ('VARCHAR(20)', "'needs_followup'"), 'next_follow_up_date': ('DATE', 'NULL'), 'last_follow_up_at': ('DATETIME', 'NULL'), 'deleted_at': ('DATETIME', 'NULL'), 'version': ('INTEGER', '1')},
+        'customers': {'source_id': ('INTEGER REFERENCES field_options(id)', 'NULL'),
+                      'contacts': ('JSON', 'NULL'), 'historical_deal_usd': ('FLOAT', '0'), 'historical_deal_cutoff': ('DATE', 'NULL'), 'historical_deal_note': ('TEXT', "''"), 'salesperson': 'VARCHAR(100)', 'created_at': 'DATETIME', 'total_deal_usd': 'FLOAT', 'image': 'VARCHAR(500)', 'customer_type_id': ('INTEGER REFERENCES customer_types(id)', 'NULL'), 'priority_level': ('VARCHAR(20)', "'normal'"), 'follow_up_status': ('VARCHAR(20)', "'needs_followup'"), 'next_follow_up_date': ('DATE', 'NULL'), 'last_follow_up_at': ('DATETIME', 'NULL'), 'deleted_at': ('DATETIME', 'NULL'), 'version': ('INTEGER', '1')},
         'products': {
             'image': 'VARCHAR(500)',
             'chinese_name': 'VARCHAR(200)',
@@ -526,6 +528,7 @@ def _migrate_db():
                 except Exception:
                     db.session.rollback()
     if inspector.has_table('customers'):
+        db.session.execute(text('CREATE INDEX IF NOT EXISTS ix_customers_source_id ON customers(source_id)'))
         # SQLite cannot add an indexed foreign-key column through create_all()
         # once the table already exists, so preserve list-filter performance on
         # upgraded databases as well as fresh installs.
@@ -1582,6 +1585,16 @@ def create_app():
                 db.session.add(option)
             elif not (option.english_value or '').strip():
                 option.english_value = shipping_note_english.get(value, value)
+
+        if not FieldOption.query.filter_by(field_key='_seed', value='customer_source').first():
+            from sqlalchemy.dialects.sqlite import insert
+            sources = ['阿里巴巴国际站', '中国制造网', '独立站', 'Google 搜索', 'Facebook',
+                       'WhatsApp', '展会', '老客户介绍', '主动开发', '其他']
+            rows = [dict(field_key='customer_source', value=name, sort_order=i * 10)
+                    for i, name in enumerate(sources, 1)]
+            rows.append(dict(field_key='_seed', value='customer_source', sort_order=0))
+            db.session.execute(insert(FieldOption).values(rows).on_conflict_do_nothing())
+            db.session.commit()
 
         if not FieldOption.query.filter_by(field_key='_seed', value='freight_forwarder').first():
             for position, value in enumerate(['客户货代', '上海夏梅', '深圳彭女士'], 1):
@@ -2968,10 +2981,24 @@ def _customer_list_return_url():
     return url_for('customer_list', _anchor=anchor, **values)
 
 
+def _customer_source_id(customer=None):
+    if 'source_id' not in request.form:
+        return customer.source_id if customer else None
+    raw = request.form['source_id'].strip()
+    if not raw:
+        return None
+    if raw.isascii() and raw.isdigit() and len(raw) <= 18:
+        option = FieldOption.query.filter_by(field_key='customer_source', id=int(raw)).first()
+        if option:
+            return option.id
+    raise ValueError('客户来源无效，请重新选择。')
+
+
 def _render_customer_form(customer, editing):
     default_customer_type = _default_customer_type()
     return render_template(
         'customer_form.html', customer=customer, editing=editing,
+        source_options=_field_options('customer_source'),
         return_to=_customer_list_return_url(),
         customer_type_options=_customer_types_query().all(),
         default_customer_type_id=default_customer_type.id if default_customer_type else None,
@@ -3052,7 +3079,15 @@ def customer_list():
 
     cumulative = func.coalesce(Customer.total_deal_usd, 0) + func.coalesce(Customer.historical_deal_usd, 0)
     customer_type_options = _customer_types_query().all()
+    source = request.args.get('source', '').strip()
+    source_options = _field_options('customer_source')
     query = filter_by_user(Customer.query, Customer, 'salesperson')
+    if source == 'none':
+        query = query.filter(Customer.source_id.is_(None))
+    elif source:
+        if source not in {str(option.id) for option in source_options}:
+            abort(400)
+        query = query.filter(Customer.source_id == int(source))
     country_filter, country_options, country_matches = _read_country_filter(
         query.with_entities(Customer.country)
     )
@@ -3143,8 +3178,8 @@ def customer_list():
     # Totals for current filter
     filter_total_deal = query.with_entities(func.coalesce(func.sum(cumulative), 0)).scalar() or 0
 
-    customers = query.limit(per_page).offset((page - 1) * per_page).all()
-    return render_template('customers.html', customers=customers, search=search, sort=sort,
+    customers = query.options(joinedload(Customer.source_option)).limit(per_page).offset((page - 1) * per_page).all()
+    return render_template('customers.html', source=source, source_options=source_options, customers=customers, search=search, sort=sort,
                            sp_filter=sp_filter, deal_min=deal_min_str, deal_max=deal_max_str,
                            country_filter=country_filter, country_options=country_options,
                            departments=departments, department=department,
@@ -3402,6 +3437,7 @@ def customer_add():
                               if request.form.get('follow_up_status', 'needs_followup').strip() in CUSTOMER_FOLLOW_UP_STATUSES else 'needs_followup'),
         )
         try:
+            customer.source_id = _customer_source_id()
             customer.customer_type_option = _customer_type_from_request()
         except ValueError as exc:
             flash(str(exc), 'danger')
@@ -3424,7 +3460,7 @@ def customer_add():
         db.session.add(customer)
         db.session.flush()
         _audit('create', 'customer', customer.id, f'新增客户：{customer.name}',
-               after=_snapshot(customer, ['name', 'country', 'contact_person', 'email', 'phone', 'salesperson', 'customer_type_id', 'priority_level']))
+               after=_snapshot(customer, ['name', 'country', 'source_id', 'contact_person', 'email', 'phone', 'salesperson', 'customer_type_id', 'priority_level']))
         db.session.commit()
         flash('客户添加成功。', 'success')
         return redirect(url_for('customer_list'))
@@ -3446,7 +3482,7 @@ def customer_edit(id):
         except ValueError as exc:
             flash(str(exc), 'danger')
             return _render_customer_form(customer, editing=True)
-        audit_fields = (*CUSTOMER_PROFILE_FIELDS, *CUSTOMER_CONTACT_FIELDS, 'salesperson', 'image',
+        audit_fields = (*CUSTOMER_PROFILE_FIELDS, 'source_id', *CUSTOMER_CONTACT_FIELDS, 'salesperson', 'image',
                         'customer_type_id', 'priority_level', 'follow_up_status', 'next_follow_up_date', 'version')
         before = _snapshot(customer, audit_fields)
         _apply_customer_profile(customer)
@@ -3455,6 +3491,7 @@ def customer_edit(id):
             customer.salesperson = request.form.get('salesperson', '').strip()
         follow_up_status = request.form.get('follow_up_status', 'needs_followup').strip()
         try:
+            customer.source_id = _customer_source_id(customer)
             customer.customer_type_option = _customer_type_from_request(customer)
         except ValueError as exc:
             flash(str(exc), 'danger')
@@ -3510,6 +3547,7 @@ def customer_profile_edit(id):
     if request.method == 'GET':
         response = make_response(render_template(
             '_customer_inline_form.html', customer=customer, return_to=return_to,
+            source_options=_field_options('customer_source'),
         ))
         response.headers['Cache-Control'] = 'private, no-store'
         return response
@@ -3523,12 +3561,14 @@ def customer_profile_edit(id):
     if len(request.form.get('country', '').strip()) > 100:
         return jsonify(error='国家 / 地区最多 100 个字符。'), 400
     try:
+        source_id = _customer_source_id(customer)
         contacts = _customer_contacts_from_form(customer) if 'contacts_json' in request.form else None
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
 
-    audit_fields = (*CUSTOMER_PROFILE_FIELDS, *CUSTOMER_CONTACT_FIELDS, 'version')
+    audit_fields = (*CUSTOMER_PROFILE_FIELDS, 'source_id', *CUSTOMER_CONTACT_FIELDS, 'version')
     before = _snapshot(customer, audit_fields)
+    customer.source_id = source_id
     _apply_customer_profile(customer, partial=True)
     if contacts is not None:
         _apply_customer_contacts(customer, contacts)
@@ -3576,12 +3616,13 @@ def api_customer_add():
     )
     _sync_legacy_customer_priority(customer)
     try:
+        customer.source_id = _customer_source_id()
         _apply_customer_contacts(customer, _customer_contacts_from_form(customer))
     except ValueError as exc:
         return jsonify({'success': False, 'error': str(exc)}), 400
     db.session.add(customer)
     db.session.flush()
-    _audit('create', 'customer', customer.id, f'快速新增客户：{customer.name}', after=_snapshot(customer, ['name', 'country', 'contact_person', 'email', 'phone', 'salesperson']))
+    _audit('create', 'customer', customer.id, f'快速新增客户：{customer.name}', after=_snapshot(customer, ['name', 'country', 'source_id', 'contact_person', 'email', 'phone', 'salesperson']))
     db.session.commit()
 
     return jsonify({
@@ -3600,6 +3641,7 @@ def api_customer_copy(id):
         name=original.name + ' (Copy)',
         contacts=copy.deepcopy(original.contact_entries),
         country=original.country,
+        source_id=original.source_id,
         contact_person=original.contact_person,
         email=original.email,
         phone=original.phone,
@@ -3612,7 +3654,7 @@ def api_customer_copy(id):
     _sync_legacy_customer_priority(new_customer)
     db.session.add(new_customer)
     db.session.flush()
-    _audit('create', 'customer', new_customer.id, f'复制客户：{original.name}', after=_snapshot(new_customer, ['name', 'country', 'contact_person', 'email', 'phone', 'salesperson']))
+    _audit('create', 'customer', new_customer.id, f'复制客户：{original.name}', after=_snapshot(new_customer, ['name', 'country', 'source_id', 'contact_person', 'email', 'phone', 'salesperson']))
     db.session.commit()
     return jsonify({
         'success': True,
@@ -4212,20 +4254,31 @@ def analysis_center():
         except ValueError:
             flash('日期范围无效，请检查开始和结束日期。', 'warning')
             return redirect(url_for('analysis_center'))
+    sources = {str(item.id): item.value for item in _field_options('customer_source')}
+    sources['none'] = '未填写'
+    source = request.args.get('source', '')
+    if source and source not in sources:
+        abort(400)
+    cohort = db.session.query(Customer.id, Customer.source_id, Customer.country, Customer.salesperson).filter(
+        Customer.deleted_at.is_(None))
+    created = func.date(Customer.created_at, '+8 hours')
     query, received = performance_receipts()
     if start:
+        cohort = cohort.filter(created >= start)
         query = query.filter(received >= start)
     if end:
+        cohort = cohort.filter(created <= end)
         query = query.filter(received <= end)
     rows = query.options(
         Load(Payment).load_only(Payment.amount, Payment.performance_usd_rate),
         Load(PI).load_only(PI.customer_id, PI.salesperson, PI.currency, PI.eur_usd_rate,
                            PI.currency_usd_rate, PI.exchange_rate),
-        joinedload(PI.customer).load_only(Customer.name, Customer.country, Customer.deleted_at),
+        joinedload(PI.customer).load_only(Customer.name, Customer.country, Customer.deleted_at, Customer.source_id),
     )
     return render_template('analysis_center.html', shortcuts=shortcuts, start=start, end=end,
                            units=units, unit=unit, country=country, sp=sp,
-                           **summarize(rows, unit, country, sp))
+                           sources=sources, source=source,
+                           **summarize(rows, unit, country, sp, cohort=cohort, source=source))
 
 
 @app.route('/sales-stats')
@@ -5990,6 +6043,7 @@ def account_list():
 def field_management():
     return render_template(
         'field_management.html',
+        source_options=_field_options('customer_source'),
         customer_types=_customer_types_query().all(),
         customer_counts=dict(
             db.session.query(Customer.customer_type_id, func.count(Customer.id))
@@ -6011,6 +6065,9 @@ def field_option_add():
     english_value = request.form.get('english_value', '').strip()
     if field_key not in MANAGED_FIELD_LABELS:
         abort(400)
+    if field_key == 'customer_source' and value == '未填写':
+        flash('未填写为系统保留名称。', 'warning')
+        return redirect(url_for('field_management', _anchor='customer_source'))
     if not value:
         flash('选项内容不能为空。', 'danger')
         return redirect(url_for('field_management', _anchor=field_key))
@@ -6045,8 +6102,13 @@ def field_option_add():
 @admin_required
 def field_option_edit(id):
     option = FieldOption.query.get_or_404(id)
+    if option.field_key not in MANAGED_FIELD_LABELS:
+        abort(400)
     value = request.form.get('value', '').strip()
     english_value = request.form.get('english_value', '').strip()
+    if option.field_key == 'customer_source' and value == '未填写':
+        flash('未填写为系统保留名称。', 'warning')
+        return redirect(url_for('field_management', _anchor='customer_source'))
     if not value:
         flash('选项内容不能为空。', 'danger')
         return redirect(url_for('field_management', _anchor=option.field_key))
@@ -6074,7 +6136,7 @@ def field_option_edit(id):
            f'修改{MANAGED_FIELD_LABELS[option.field_key]}选项：{value}',
            before=before, after=_snapshot(option, ['field_key', 'value', 'english_value', 'sort_order']))
     db.session.commit()
-    flash('字段选项已更新；历史 PI 内容不会改变。', 'success')
+    flash('客户来源已更新。' if option.field_key == 'customer_source' else '字段选项已更新；历史 PI 内容不会改变。', 'success')
     return redirect(url_for('field_management', _anchor=option.field_key))
 
 
@@ -6083,12 +6145,17 @@ def field_option_edit(id):
 def field_option_delete(id):
     option = FieldOption.query.get_or_404(id)
     field_key = option.field_key
+    if field_key not in MANAGED_FIELD_LABELS:
+        abort(400)
+    if field_key == 'customer_source' and Customer.query.filter_by(source_id=id).first():
+        flash('该来源已有客户使用，请先调整客户来源。', 'warning')
+        return redirect(url_for('field_management', _anchor=field_key))
     before = _snapshot(option, ['field_key', 'value', 'english_value', 'sort_order'])
     _audit('delete', 'field_option', option.id,
            f'删除{MANAGED_FIELD_LABELS[field_key]}选项：{option.value}', before=before)
     db.session.delete(option)
     db.session.commit()
-    flash('字段选项已删除；历史 PI 内容不受影响。', 'success')
+    flash('客户来源已删除。' if field_key == 'customer_source' else '字段选项已删除；历史 PI 内容不受影响。', 'success')
     return redirect(url_for('field_management', _anchor=field_key))
 
 @app.route('/accounts/add', methods=['GET', 'POST'])
@@ -6680,7 +6747,7 @@ def _pi_customer_context(customer_id):
     # A draft or a failed submission can reference a customer no longer visible.
     query = _pi_customer_choices()
     selected = query.filter(Customer.id == customer_id).first() if customer_id else None
-    return dict(selected_customer=selected,
+    return dict(selected_customer=selected, source_options=_field_options('customer_source'),
                 has_customers=bool(selected or query.with_entities(Customer.id).first()))
 
 
@@ -9393,6 +9460,7 @@ def pi_edit(id):
         show_export_prompt = request.method == 'GET' and request.args.get('saved_version', type=int) == current_version
         response = make_response(render_template(
             'pi_edit.html', pi=pi, customers=customers, return_to=return_to,
+            source_options=_field_options('customer_source'),
             existing_items=existing_items, preload_products=preload,
             downstream_impact=downstream_impact,
             customs_packing_hint=_customs_packing_hint(pi),

@@ -1,0 +1,9 @@
+{% macro source_select(options, selected=none, id='source_id') %}
+<label class="form-label" for="{{ id }}">客户来源</label>
+<select class="form-select" id="{{ id }}" name="source_id">
+    <option value="">未填写</option>
+    {% for item in options %}
+    <option value="{{ item.id }}" {% if item.id == selected %}selected{% endif %}>{{ item.value }}</option>
+    {% endfor %}
+</select>
+{% endmacro %}
