@@ -45,12 +45,17 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
             </div>
             <div class="modal-body">
-                <div id="followPicker">
-                    <label class="form-label" for="followQuery">搜索客户</label>
-                    <input type="search" class="form-control mb-2" id="followQuery" placeholder="客户名称、联系人或国家">
-                    <label class="form-label" for="followCustomer">选择客户</label>
-                    <select required class="form-select" id="followCustomer" name="customer_id" data-url="{{ url_for('follow_up_customers') }}"></select>
-                    <button type="button" class="btn btn-link btn-sm" id="followMore" hidden>加载更多</button>
+                <input type="hidden" id="followCustomer" name="customer_id">
+                <div id="followPicker" class="position-relative">
+                    <label class="form-label" for="followQuery">客户</label>
+                    <input type="search" class="form-control" id="followQuery" required autocomplete="off"
+                           placeholder="输入客户名称、联系人或国家，选择客户" data-url="{{ url_for('follow_up_customers') }}"
+                           role="combobox" aria-autocomplete="list" aria-controls="followResults" aria-expanded="false">
+                    <div id="followPopup" class="position-absolute w-100 bg-white border rounded shadow-sm" style="z-index:5" hidden>
+                        <div id="followResults" role="listbox" aria-label="匹配客户" class="list-group list-group-flush overflow-auto" style="max-height:min(32vh,15rem)"></div>
+                        <div id="followStatus" role="status" class="small text-muted px-3"></div>
+                        <button type="button" class="btn btn-link btn-sm w-100" id="followMore" hidden>加载更多</button>
+                    </div>
                 </div>
                 <strong id="followLabel" class="text-break"></strong>
                 <label class="form-label d-block mt-3" for="followDate">跟进日期</label>
