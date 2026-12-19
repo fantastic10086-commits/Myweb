@@ -45,10 +45,24 @@ def sort_order_list(pis, allow_amount=True):
         ordered.sort(key=lambda pi: updates.get(pi.id) or datetime.min)
 
     params = {name: request.args.getlist(name) for name in FILTERS[request.endpoint]
-              if name in request.args and name not in ('sort', 'direction')}
+              if name in request.args and name not in ('sort', 'direction', 'page')}
     urls = {name: url_for(request.endpoint, **dict(params, sort=name,
             direction=('asc' if direction == 'desc' else 'desc') if name == key else 'desc'))
             for name in keys}
     return ordered, dict(sort_key=key, sort_direction=direction, sort_urls=urls,
                         order_updated_at={pi_id: stamp + timedelta(hours=8) if stamp else None
                                           for pi_id, stamp in updates.items()})
+
+
+def order_page(rows):
+    """Slice only after business filters, totals and stable sorting."""
+    total = len(rows)
+    size = 50
+    pages = max(1, (total + size - 1) // size)
+    page = min(pages, max(1, request.args.get('page', 1, type=int)))
+    params = {key: request.args.getlist(key) for key in FILTERS[request.endpoint]
+              if key != 'page' and key in request.args}
+    links = {i: url_for(request.endpoint, page=i, **params)
+             for i in sorted({1, pages, *range(max(1, page-2), min(pages, page+2)+1)})}
+    start = (page - 1) * size
+    return rows[start:start+size], dict(total=total, page=page, pages=pages, links=links)

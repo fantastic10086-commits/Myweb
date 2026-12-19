@@ -65,7 +65,7 @@ from departments import (
 )
 from online_office import migrate_office_draft_versions, online_office_enabled, register_online_office
 from list_preferences import FILTERS as LIST_FILTERS, register_list_preferences
-from order_list_sorting import sort_order_list
+from order_list_sorting import order_page, sort_order_list
 from order_activity import effective_order_updates
 from pdf_generator import generate_pi_pdf
 from excel_generator import generate_pi_excel
@@ -666,6 +666,15 @@ def _migrate_db():
             WHERE idempotency_key IS NOT NULL AND idempotency_key <> ''
         """))
         db.session.commit()
+
+    # Related-row lookups and activity joins on existing SQLite installations.
+    for table in ('payments', 'expenses', 'procurements', 'pi_items'):
+        if inspector.has_table(table):
+            db.session.execute(text(f'CREATE INDEX IF NOT EXISTS ix_{table}_order_lookup ON {table}(pi_id)'))
+    if inspector.has_table('audit_logs'):
+        db.session.execute(text('CREATE INDEX IF NOT EXISTS ix_audit_order_activity '
+                            'ON audit_logs(entity_type, action, entity_id, created_at)'))
+    db.session.commit()
 
     # Stage legacy values until the explicit, backed-up history repricing job runs.
     if all(inspector.has_table(table) for table in ('customers', 'pis', 'payments')):
@@ -2063,16 +2072,20 @@ def _normalized_bank_text(value):
     return (value or '').replace('\r\n', '\n').replace('\r', '\n').strip()
 
 
-def _matching_account_for_pi(pi):
+def _matching_account_for_pi(pi, accounts=None):
     """Return the account originally saved on the PI when it still exists."""
     account_id = getattr(pi, 'bank_receiving_account_id', None)
     if account_id:
-        return db.session.get(Account, account_id)
+        return accounts.get(account_id) if accounts is not None else db.session.get(Account, account_id)
     pi_currency = (pi.currency or 'USD').upper()
     saved_bank_info = _normalized_bank_text(pi.bank_info)
     saved_account_no = (getattr(pi, 'bank_account_no', '') or '').strip()
     candidates = []
-    for account in Account.query.filter_by(currency=pi_currency).order_by(Account.name).all():
+    pool = (accounts.values() if accounts is not None else
+            Account.query.filter_by(currency=pi_currency).order_by(Account.name).all())
+    for account in pool:
+        if account.currency != pi_currency:
+            continue
         if saved_account_no and saved_account_no == (account.account_no or '').strip():
             saved_bank = (getattr(pi, 'bank_name', '') or '').strip()
             saved_beneficiary = (getattr(pi, 'bank_beneficiary_name', '') or '').strip()
@@ -4342,7 +4355,7 @@ def fees_report():
         pi_query = pi_query.filter(_pi_customer_contact_filter(customer_name_filter))
     if country_filter:
         pi_query = pi_query.filter(PI.customer.has(Customer.country.in_(country_matches)))
-    pis = pi_query.order_by(PI.created_at.desc()).all()
+    pis = pi_query.order_by(PI.created_at.desc(), PI.id.asc()).all()
 
     def finite_amount(amount):
         try:
@@ -4529,8 +4542,9 @@ def fees_report():
         summary['received_profit_rmb'] / summary['received_net_income_rmb'] * 100, 1
     ) if summary['received_net_income_rmb'] else None
 
+    pi_list, pagination = order_page(pi_list)
     resp = make_response(render_template(
-        'fees.html',
+        'fees.html', pagination=pagination,
         profit_status=profit_status, profit_status_labels=profit_status_labels,
         customer_name_filter=customer_name_filter, country_filter=country_filter, country_options=country_options,
         pi_list=pi_list,
@@ -6963,7 +6977,8 @@ def pi_list():
         query = query.filter(or_(PI.shipping_tracking_no.contains(tracking_no_filter, autoescape=True),
             PI.shipping_batches.any(and_(ShippingBatch.status == 'shipped',
                 ShippingBatch.tracking_no.contains(tracking_no_filter, autoescape=True)))))
-    pis = query.order_by(PI.created_at.desc()).all()
+    defer_details = not (order_status or transition)
+    pis = query.enable_eagerloads(not defer_details).order_by(PI.created_at.desc()).all()
     if international_freight:
         pis = [pi for pi in pis if has_international_freight(pi) == (international_freight == 'yes')]
     if order_status:
@@ -6989,6 +7004,13 @@ def pi_list():
         pis = [pi for pi in pis if stage_completed(pi, previous_stage)
                and not stage_completed(pi, transition)]
     pis, sorting = sort_order_list(pis)
+    # Total for this filtered set
+    filtered_totals = {code: round(sum(pi.grand_total for pi in pis if (pi.currency or 'USD') == code),2)
+                       for code in sorted({pi.currency or 'USD' for pi in pis})}
+
+    pis, pagination = order_page(pis)
+    if defer_details:
+        pis = _load_order_page(query, pis)
     dispatch_summaries = {}
     for pi in pis:
         has_record = bool(pi.freight_forwarder or pi.customs_required is not None or pi.expenses
@@ -7006,15 +7028,12 @@ def pi_list():
             ('运单 ' + pi.shipping_tracking_no) if pi.shipping_tracking_no else '',
         ] if part)
     payment_account_ids = {}
+    accounts = {a.id: a for a in Account.query.all()} if pis else {}
     for pi in pis:
-        matching_account = _matching_account_for_pi(pi)
+        matching_account = _matching_account_for_pi(pi, accounts)
         payment_account_ids[pi.id] = matching_account.id if matching_account else None
 
-    # Total for this filtered set
-    filtered_totals = {code: round(sum(pi.grand_total for pi in pis if (pi.currency or 'USD') == code),2)
-                       for code in sorted({pi.currency or 'USD' for pi in pis})}
-
-    resp = make_response(render_template('pi_list.html', payment_reference_filter=payment_reference_filter, tracking_no_filter=tracking_no_filter, customer_name_filter=customer_name_filter, pi_number_filter=pi_number_filter, country_filter=country_filter, country_options=country_options, pis=pis,
+    resp = make_response(render_template('pi_list.html', pagination=pagination, payment_reference_filter=payment_reference_filter, tracking_no_filter=tracking_no_filter, customer_name_filter=customer_name_filter, pi_number_filter=pi_number_filter, country_filter=country_filter, country_options=country_options, pis=pis,
                            salesperson_filter=salesperson_filter, departments=departments, department=department,
                            date_from=date_from, date_to=date_to,
                            dispatch_summaries=dispatch_summaries,
@@ -7036,6 +7055,14 @@ def pi_list():
     resp.headers['Pragma'] = 'no-cache'
     resp.headers['Expires'] = '0'
     return resp
+
+
+def _load_order_page(query, rows):
+    """Load display relationships within the original access scope and preserve sort order."""
+    if not rows:
+        return []
+    loaded = {pi.id: pi for pi in query.filter(PI.id.in_([row.id for row in rows])).all()}
+    return [loaded[row.id] for row in rows if row.id in loaded]
 
 
 def _packing_pi_query():
@@ -7386,15 +7413,17 @@ def packing_list_index():
     pi_number_filter = request.args.get('pi_number', '').strip()
     if pi_number_filter:
         query = query.filter(PI.pi_number.contains(pi_number_filter, autoescape=True))
-    pis = query.order_by(PI.issue_date.desc(), PI.id.desc()).all()
+    pis = query.with_entities(PI.id, PI.created_at, PI.updated_at, PI.pi_number).all()
     pis, sorting = sort_order_list(pis, allow_amount=False)
+    pis, pagination = order_page(pis)
+    pis = _load_order_page(query.options(selectinload(PI.packing_list).selectinload(PackingList.batches)), pis)
     salespeople = []
     if is_admin():
         salespeople = [row[0] for row in db.session.query(PI.salesperson).filter(
             PI.deleted_at.is_(None), PI.salesperson.isnot(None), PI.salesperson != ''
         ).distinct().order_by(PI.salesperson).all()]
     return render_template(
-        'packing_list_index.html', customer_name_filter=customer_name_filter, pi_number_filter=pi_number_filter, country_filter=country_filter, country_options=country_options, pis=pis, salespeople=salespeople,
+        'packing_list_index.html', pagination=pagination, customer_name_filter=customer_name_filter, pi_number_filter=pi_number_filter, country_filter=country_filter, country_options=country_options, pis=pis, salespeople=salespeople,
         salesperson_filter=salesperson_filter, date_from=date_from,
         date_to=date_to, preset=preset, status_filter=status_filter, **sorting,
     )
@@ -10350,20 +10379,24 @@ def procurement_select():
     pi_number_filter = request.args.get('pi_number', '').strip()
     if pi_number_filter:
         pi_query = pi_query.filter(PI.pi_number.contains(pi_number_filter, autoescape=True))
-    pis = [pi for pi in pi_query.order_by(PI.id.desc()).all() if pi.procurement_allowed]
     order_labels = {'pending': '待采购', 'partial': '部分采购',
                     'purchased': '采购完成', 'shipped': '发货完成'}
     requested_statuses = {value.strip() for raw in request.args.getlist('order_status')
                           for value in raw.split(',')}
     selected_statuses = [key for key in order_labels if key in requested_statuses]
     order_status = ','.join(selected_statuses)
+    candidates = pi_query.enable_eagerloads(bool(selected_statuses)).all()
+    pis = [pi for pi in candidates if pi.procurement_allowed]
     if selected_statuses:
         selected_labels = {order_labels[key] for key in selected_statuses}
         pis = [pi for pi in pis if pi.effective_procurement_status in selected_labels]
     pis, sorting = sort_order_list(pis)
+    pis, pagination = order_page(pis)
+    if not selected_statuses:
+        pis = _load_order_page(pi_query, pis)
     pi_complete = {pi.id for pi in pis if pi.procurement_is_complete}
     resp = make_response(render_template(
-        'procurement_select.html', customer_name_filter=customer_name_filter, pi_number_filter=pi_number_filter, country_filter=country_filter, country_options=country_options,
+        'procurement_select.html', pagination=pagination, customer_name_filter=customer_name_filter, pi_number_filter=pi_number_filter, country_filter=country_filter, country_options=country_options,
         pis=pis, order_status=order_status, order_labels=order_labels,
         selected_statuses=selected_statuses,
         pi_complete=pi_complete,

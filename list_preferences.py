@@ -4,7 +4,7 @@ from flask import request, redirect, url_for, session
 from sqlalchemy import insert
 from models import db, UserListPreference
 
-REPORT = {'salesperson', 'date_from', 'date_to', 'preset'}
+REPORT = {'page', 'salesperson', 'date_from', 'date_to', 'preset'}
 FILTERS = {
     'customer_detail': {'pi_number','date_from','date_to','product','amount_min','amount_max'},
     'customer_list': {'search','sort','sp','country','department','deal_min','deal_max','date_from','date_to',

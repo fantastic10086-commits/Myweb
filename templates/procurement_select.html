@@ -82,7 +82,7 @@
 </div>
 
 {% set filter_endpoint = 'procurement_select' %}
-{% set filtered_count = pis|length %}
+{% set filtered_count = pagination.total %}
 {% include '_pi_report_filters.html' %}
 
 <div class="card">
@@ -175,4 +175,5 @@
         {% endif %}
     </div>
 </div>
+{% include '_order_page.html' %}
 {% endblock %}

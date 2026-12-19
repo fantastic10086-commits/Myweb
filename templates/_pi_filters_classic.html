@@ -127,7 +127,7 @@
 {% if forwarder_filter or transition or stage or payment_reference_filter or tracking_no_filter or customer_name_filter or country_filter or pi_number_filter or department or salesperson_filter or date_from or date_to or payment_status or order_status or customs_status or international_freight %}
 <div class="pi-filter-results" role="status">
     {% if forwarder_filter %}货代：<strong>{{ forwarder_filter }}</strong> · {% endif %}
-    共找到 <strong>{{ pis|length }}</strong> 份 PI
+    共找到 <strong>{{ pagination.total }}</strong> 份 PI
     {% if transition %} · <strong>{{ transition_labels[transition][1] }}</strong>（{{ transition_labels[transition][2] }}）{% endif %}
     {% if stage %} · 当前筛选：<strong>有{{ stage_labels[stage][0] }}记录</strong>{% endif %}
     {% if payment_reference_filter %}，回款流水号：<strong>{{ payment_reference_filter }}</strong>{% endif %}

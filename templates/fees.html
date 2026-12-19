@@ -121,7 +121,7 @@ function deleteExpense(id) {
 </div>
 
 {% set filter_endpoint = 'fees_report' %}
-{% set filtered_count = pi_list|length %}
+{% set filtered_count = pagination.total %}
 {% include '_pi_report_filters.html' %}
 
 <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3 mb-3">
@@ -347,4 +347,5 @@ function deleteExpense(id) {
         </div>
     </div>
 </div>
+{% include '_order_page.html' %}
 {% endblock %}

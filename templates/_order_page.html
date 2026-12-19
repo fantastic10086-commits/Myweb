@@ -1,0 +1,13 @@
+<nav class="d-flex flex-wrap align-items-center justify-content-center gap-2 my-3" aria-label="订单分页">
+    <span class="small text-muted">共 {{ pagination.total }} 份 · 第 {{ pagination.page }} / {{ pagination.pages }} 页</span>
+    {% if pagination.pages > 1 %}
+    {% for number, link in pagination.links.items() %}
+    {% if not loop.first and number > loop.previtem[0]+1 %}…{% endif %}
+    {% if number == pagination.page %}
+    <span class="btn btn-sm btn-primary" aria-current="page">{{ number }}</span>
+    {% else %}
+    <a class="btn btn-sm btn-outline-primary" href="{{ link }}">{{ number }}</a>
+    {% endif %}
+    {% endfor %}
+    {% endif %}
+</nav>

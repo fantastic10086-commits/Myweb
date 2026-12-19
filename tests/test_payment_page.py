@@ -206,7 +206,7 @@ class PaymentPageTests(TestCase):
         destination = '/pi/list?' + urlencode(dict(filters, next=['https://invalid.example'],
                                                   clear_filters=['1'], page=['99']), doseq=True) + '#untrusted'
         _, page = self.page(destination)
-        self.assert_return(page, filters)
+        self.assert_return(page, dict(filters, page=['99']))
 
     def test_external_malformed_and_non_list_return_urls_have_safe_fallback(self):
         self.as_user('owner')
