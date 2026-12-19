@@ -409,6 +409,7 @@ _LOGIN_LOCK = threading.Lock()
 @event.listens_for(Engine, 'connect')
 def _set_sqlite_pragmas(dbapi_connection, connection_record):
     if dbapi_connection.__class__.__module__.startswith('sqlite3'):
+        dbapi_connection.create_function('pi_casefold', 1, lambda value: (value or '').casefold())
         cursor = dbapi_connection.cursor()
         cursor.execute('PRAGMA foreign_keys=ON')
         cursor.execute('PRAGMA busy_timeout=30000')
@@ -6583,11 +6584,45 @@ def pi_draft_delete(id):
     return redirect(url_for('pi_drafts'))
 
 
+def _pi_customer_choices():
+    return filter_by_user(Customer.query, Customer).with_entities(
+        Customer.id, Customer.name, Customer.contact_person, Customer.country,
+        Customer.salesperson, Customer.address, Customer.notes,
+    )
+
+
+@app.get('/api/pi/customer-search')
+@login_required
+def pi_customer_search():
+    """Page through the same customer labels available on the new PI form."""
+    query = _pi_customer_choices()
+    term = request.args.get('q', '').strip()
+    if term:
+        contact = case((Customer.contact_person != '', ' - ' + Customer.contact_person), else_='')
+        country = case((Customer.country != '', ' (' + Customer.country + ')'), else_='')
+        label = Customer.name + contact + country
+        # SQLite LIKE only folds ASCII. Preserve matching for international names.
+        query = query.filter(func.instr(func.pi_casefold(label), term.casefold()) > 0)
+    offset = request.args.get('offset', 0, type=int)
+    if not 0 <= offset <= 2**31 - 1:
+        abort(400)
+    size = 30
+    rows = query.order_by(Customer.name, Customer.id).offset(offset).limit(size + 1).all()
+    return jsonify(items=[row._asdict() for row in rows[:size]], has_more=len(rows) > size)
+
+
+def _pi_customer_context(customer_id):
+    # A draft or a failed submission can reference a customer no longer visible.
+    query = _pi_customer_choices()
+    selected = query.filter(Customer.id == customer_id).first() if customer_id else None
+    return dict(selected_customer=selected,
+                has_customers=bool(selected or query.with_entities(Customer.id).first()))
+
+
 @app.route('/pi/create', methods=['GET', 'POST'])
 @login_required
 def pi_create():
     return_to = _order_list_return('pi_list')
-    customers = filter_by_user(Customer.query, Customer, 'salesperson').order_by(Customer.name).all()
     admin_flag = is_admin()
     draft_id = request.values.get('draft_id', type=int)
     draft = _owned_pi_draft(draft_id) if draft_id else None
@@ -6604,9 +6639,9 @@ def pi_create():
         except ValueError:
             issue_date_value = date.today().strftime('%Y-%m-%d')
         return render_template(
-            'create_pi.html', customers=customers, return_to=return_to, pi=None,
+            'create_pi.html', return_to=return_to, pi=None,
             today=issue_date_value,
-            selected_customer_id=selected_customer_id,
+            **_pi_customer_context(selected_customer_id),
             draft_data=_pi_create_postback_data(request.form, draft),
             draft_id=draft.id if draft else '',
             draft_version=draft.version if draft else '',
@@ -6811,11 +6846,14 @@ def pi_create():
         if cust:
             require_customer_access(cust)
             preselected_salesperson = cust.salesperson
-    return render_template('create_pi.html', customers=customers, return_to=return_to,
+    draft_data = json.loads(draft.payload) if draft else None
+    if draft_data:
+        selected_customer_id = draft_data['fields'].get('customer_id', selected_customer_id)
+    return render_template('create_pi.html', return_to=return_to,
                            pi=None,
                            today=date.today().strftime('%Y-%m-%d'),
-                           selected_customer_id=selected_customer_id,
-                           draft_data=json.loads(draft.payload) if draft else None,
+                           **_pi_customer_context(selected_customer_id),
+                           draft_data=draft_data,
                            draft_id=draft.id if draft else '', draft_version=draft.version if draft else '',
                            preselected_salesperson=preselected_salesperson,
                            is_admin=is_admin())

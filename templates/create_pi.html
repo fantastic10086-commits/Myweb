@@ -472,6 +472,7 @@ var defaultBusinessRate = {{ exchange_rate|tojson }};
     }
 
     document.addEventListener('DOMContentLoaded', function() {
+        if (!document.getElementById('pi-form')) return;
         productSearch = document.getElementById('product_search');
         selectedTableBody = document.querySelector('#selected_products_table tbody');
         noProductMsg = document.getElementById('no_product_msg');
@@ -633,7 +634,7 @@ var defaultBusinessRate = {{ exchange_rate|tojson }};
             });
         }
 
-        initSearchable('cust_search', 'customer_id', 'cust_dropdown');
+        initCustomerSearch();
         initSearchable('sp_search', 'pi_salesperson', 'sp_dropdown');
 
         // Auto-fill address from pre-selected customer on page load
@@ -721,6 +722,118 @@ var defaultBusinessRate = {{ exchange_rate|tojson }};
     function escHtml(s) {
         return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
+    function customerLabel(customer) {
+        const label = customer.contact_person ? customer.name + ' - ' + customer.contact_person : customer.name;
+        return customer.country ? label + ' (' + customer.country + ')' : label;
+    }
+    function selectPiCustomer(customer, quickAdd = false) {
+        const select = document.getElementById('customer_id');
+        const previousAddress = select.selectedOptions[0]?.dataset.address || '';
+        const shippingAddress = document.getElementById('shipping_address').value;
+        const preserveAddress = quickAdd && Boolean(shippingAddress.trim()) && shippingAddress !== previousAddress;
+        const option = new Option(customerLabel(customer), customer.id);
+        Object.assign(option.dataset, {
+            name: customer.name,
+            sp: customer.salesperson || '',
+            country: customer.country || '',
+            address: customer.address || '',
+            notes: customer.notes || ''
+        });
+        select.replaceChildren(select.options[0], option);
+        select.value = option.value;
+        document.getElementById('cust_search').value = option.text;
+        document.getElementById('cust_dropdown').classList.remove('show');
+        applyCustomerDetails(option, preserveAddress);
+        select.dispatchEvent(new Event('change', {bubbles: true}));
+    }
+    function initCustomerSearch() {
+        const input = document.getElementById('cust_search');
+        const menu = document.getElementById('cust_dropdown');
+        const select = document.getElementById('customer_id');
+        let timer, controller;
+        function cancel() {
+            clearTimeout(timer);
+            controller?.abort();
+        }
+        function close() {
+            cancel();
+            menu.classList.remove('show');
+            menu.replaceChildren();
+            if (select.value) input.value = select.selectedOptions[0].text;
+        }
+        function message(text) {
+            const el = document.createElement('span');
+            el.className = 'dropdown-item-text text-muted';
+            el.textContent = text;
+            menu.append(el);
+            return el;
+        }
+        function button(text, action) {
+            const el = document.createElement('button');
+            el.type = 'button';
+            el.className = 'dropdown-item';
+            el.textContent = text;
+            el.addEventListener('click', action);
+            menu.append(el);
+            return el;
+        }
+        async function load(offset) {
+            cancel();
+            controller = new AbortController();
+            const {signal} = controller;
+            const status = message('正在查找客户……');
+            try {
+                const params = new URLSearchParams({q:input.value, offset});
+                const response = await fetch({{ url_for('pi_customer_search')|tojson }} + '?' + params,
+                    {signal, cache:'no-store', redirect:'error'});
+                if (!response.ok) throw Error();
+                const data = await response.json();
+                if (signal.aborted) return;
+                status.remove();
+                if (!offset && !data.items.length) message('没有匹配结果');
+                for (const customer of data.items) {
+                    const row = button(customerLabel(customer),
+                        () => selectPiCustomer(customer));
+                    row.dataset.val = customer.id;
+                }
+                if (data.has_more) {
+                    const more = button('加载更多客户', () => {
+                        more.remove();
+                        load(offset + data.items.length);
+                    });
+                    more.classList.add('text-primary');
+                }
+            } catch (_) {
+                if (signal.aborted) return;
+                status.remove();
+                const retry = button('读取失败，点击重试', () => { retry.remove(); load(offset); });
+            }
+        }
+        function search(delay) {
+            cancel();
+            menu.replaceChildren();
+            menu.scrollTop = 0;
+            menu.classList.add('show');
+            timer = setTimeout(() => load(0), delay);
+        }
+        input.addEventListener('focus', () => search(0));
+        input.addEventListener('click', () => {
+            if (!menu.classList.contains('show')) search(0);
+        });
+        input.addEventListener('input', () => search(160));
+        input.addEventListener('keydown', event => {
+            if (event.isComposing) return;
+            if (event.key === 'Escape') close();
+            if (event.key === 'Enter' && menu.classList.contains('show')) {
+                event.preventDefault();
+                menu.querySelector('[data-val]')?.click();
+            }
+        });
+        menu.addEventListener('mousedown', event => event.preventDefault());
+        input.addEventListener('blur', close);
+        select.addEventListener('change', close);
+    }
+
     function applyCustomerDetails(option, preserveAddress = false) {
         const salesperson = option.dataset.sp || '';
         const salespersonInput = document.getElementById('sp_search');
@@ -758,7 +871,6 @@ var defaultBusinessRate = {{ exchange_rate|tojson }};
             var item = e.target.closest('.dropdown-item');
             if (item && item.dataset.val) {
                 select.value = item.dataset.val; input.value = item.dataset.label; dropdown.classList.remove('show');
-                if (selectId === 'customer_id') applyCustomerDetails(select.selectedOptions[0]);
                 select.dispatchEvent(new Event('change', {bubbles: true}));
             }
         });
@@ -813,12 +925,15 @@ document.addEventListener('DOMContentLoaded', function() {
     </div>
 </div>
 
-{% if not customers %}
+{% if not has_customers %}
 <div class="alert alert-warning"><i class="bi bi-exclamation-triangle"></i> 暂无客户。 <a href="{{ url_for('customer_add') }}" class="alert-link">请先添加客户</a>.</div>
 {% endif %}
 
 <div id="submit_status" style="background:#fff3cd;border:2px solid #ffc107;padding:8px 10px;margin:8px 0;font-size:14px;font-weight:bold;">📋 表单已加载，可以创建 PI。</div>
-{% if customers %}
+{% if has_customers %}
+{% set c = selected_customer %}
+{% set enabled_currencies = currency_options() %}
+{% set enabled_codes = enabled_currencies|map(attribute='code')|list %}
 <form enctype="multipart/form-data" method="post" action="{{ url_for('pi_create', return_to=return_to) }}" id="pi-form">
     <div class="mb-3"><a href="{{ url_for('pi_drafts') }}">我的草稿</a><span class="text-muted ms-2">未填写完整也可以暂存，保存后可继续编辑。</span></div>
     <input type="hidden" name="pi_submission_token" value="{{ pi_submission_token }}">
@@ -834,12 +949,12 @@ document.addEventListener('DOMContentLoaded', function() {
                         <label class="form-label">客户 <span class="text-danger">*</span></label>
                         <div class="input-group">
                             <input type="text" class="form-control searchable-input" id="cust_search" placeholder="输入关键词搜索……" autocomplete="off"
-                                   value="{% if selected_customer_id %}{% for c in customers %}{% if c.id == selected_customer_id %}{{ c.name }}{% if c.contact_person %} - {{ c.contact_person }}{% endif %}{% endif %}{% endfor %}{% endif %}">
+                                   value="{% if c %}{{ c.name }}{% if c.contact_person %} - {{ c.contact_person }}{% endif %}{% endif %}">
                             <select class="form-select d-none" id="customer_id" name="customer_id" required>
                                 <option value="">— 请选择客户 —</option>
-                                {% for c in customers %}
-                                <option value="{{ c.id }}" data-name="{{ c.name }}" data-label="{{ c.name }}{% if c.contact_person %} - {{ c.contact_person }}{% endif %}" data-sp="{{ c.salesperson or '' }}" data-country="{{ c.country or '' }}" data-address="{{ c.address or '' }}" data-notes="{{ c.notes or '' }}" {% if selected_customer_id == c.id %}selected{% endif %}>{{ c.name }}{% if c.contact_person %} - {{ c.contact_person }}{% endif %}{% if c.country %} ({{ c.country }}){% endif %}</option>
-                                {% endfor %}
+                                {% if c %}
+                                <option value="{{ c.id }}" data-name="{{ c.name }}" data-label="{{ c.name }}{% if c.contact_person %} - {{ c.contact_person }}{% endif %}" data-sp="{{ c.salesperson or '' }}" data-country="{{ c.country or '' }}" data-address="{{ c.address or '' }}" data-notes="{{ c.notes or '' }}" selected>{{ c.name }}{% if c.contact_person %} - {{ c.contact_person }}{% endif %}{% if c.country %} ({{ c.country }}){% endif %}</option>
+                                {% endif %}
                             </select>
                             <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#quickAddCustomerModal" title="快速新增客户"><i class="bi bi-plus-lg"></i></button>
                         </div>
@@ -850,9 +965,9 @@ document.addEventListener('DOMContentLoaded', function() {
                         <label class="form-label" for="customer_country_display">国家</label>
                         <input type="text" class="form-control bg-light" id="customer_country_display" readonly
                                placeholder="从客户资料自动带出"
-                               value="{% if selected_customer_id %}{% for c in customers %}{% if c.id == selected_customer_id %}{{ c.country or '' }}{% endif %}{% endfor %}{% endif %}">
+                               value="{% if c %}{{ c.country or '' }}{% endif %}">
                     </div>
-                    <div class="mb-3"><label class="form-label">客户备注</label><div id="customer_notes_display" class="form-control bg-light" style="height:auto;min-height:58px;white-space:pre-wrap;">{% if selected_customer_id %}{% for c in customers %}{% if c.id == selected_customer_id %}{{ c.notes or '—' }}{% endif %}{% endfor %}{% else %}—{% endif %}</div><div class="form-text">来自客户资料，并会显示在 PI 导出模板中。</div></div>
+                    <div class="mb-3"><label class="form-label">客户备注</label><div id="customer_notes_display" class="form-control bg-light" style="height:auto;min-height:58px;white-space:pre-wrap;">{% if c %}{{ c.notes or '—' }}{% else %}—{% endif %}</div><div class="form-text">来自客户资料，并会显示在 PI 导出模板中。</div></div>
                     <div class="mb-3">
                         <label class="form-label">业务员 <span class="text-danger">*</span></label>
                         <input type="text" class="form-control searchable-input" id="sp_search" placeholder="输入关键词搜索……" autocomplete="off" value="{{ preselected_salesperson }}">
@@ -865,8 +980,8 @@ document.addEventListener('DOMContentLoaded', function() {
                         <div class="searchable-dropdown dropdown-menu w-100" id="sp_dropdown" style="max-height:200px;overflow-y:auto;"></div>
                     </div>
                     <div class="mb-3"><label for="notes" class="form-label">PI 备注 <span class="text-danger">*</span></label><textarea class="form-control" id="notes" name="notes" rows="2" placeholder="该 PI 的其他备注……" required>{{ request.form.get('notes', '') }}</textarea></div>
-                    <div class="mb-3"><label for="account_select" class="form-label">收款账户 <span class="text-danger">*</span></label><select class="form-select" name="account_id" id="account_select" required onchange="onAccountChange()"><option value="">— 选择收款账户 —</option>{% for a in all_accounts if currency_allowed(a.currency) %}<option value="{{ a.id }}" data-brand="{{ a.primary_brand }}" data-brands="{{ a.brand }}" data-bank="{{ a.bank_info() }}" data-currency="{{ a.currency or '' }}">{{ a.name }}{% if a.currency %}（{{ a.currency }}）{% endif %}</option>{% endfor %}</select><div class="form-text">选择后会整组带入收款人、账号、银行地址、SWIFT、Bank Code、Branch Code 和币种。</div></div>
-                    <div class="mb-3"><label class="form-label">币种 <span class="text-danger">*</span></label><select class="form-select" id="currency_select" required><option value="">— 请选择币种 —</option>{% for c in currency_options(pi.currency if pi is defined and pi else none) %}<option value="{{ c.code }}" {% if pi is defined and pi and pi.currency == c.code %}selected{% endif %}>{{ c.code }} ({{ c.symbol }}){% if not c.enabled %} · 已停用{% endif %}</option>{% endfor %}</select><input type="hidden" name="currency" id="currency_hidden" value=""></div>
+                    <div class="mb-3"><label for="account_select" class="form-label">收款账户 <span class="text-danger">*</span></label><select class="form-select" name="account_id" id="account_select" required onchange="onAccountChange()"><option value="">— 选择收款账户 —</option>{% for a in all_accounts if (a.currency|upper if a.currency is not none else 'USD') in enabled_codes %}<option value="{{ a.id }}" data-brand="{{ a.primary_brand }}" data-brands="{{ a.brand }}" data-bank="{{ a.bank_info() }}" data-currency="{{ a.currency or '' }}">{{ a.name }}{% if a.currency %}（{{ a.currency }}）{% endif %}</option>{% endfor %}</select><div class="form-text">选择后会整组带入收款人、账号、银行地址、SWIFT、Bank Code、Branch Code 和币种。</div></div>
+                    <div class="mb-3"><label class="form-label">币种 <span class="text-danger">*</span></label><select class="form-select" id="currency_select" required><option value="">— 请选择币种 —</option>{% for c in enabled_currencies %}<option value="{{ c.code }}" {% if pi is defined and pi and pi.currency == c.code %}selected{% endif %}>{{ c.code }} ({{ c.symbol }}){% if not c.enabled %} · 已停用{% endif %}</option>{% endfor %}</select><input type="hidden" name="currency" id="currency_hidden" value=""></div>
                     {% include '_eur_rates.html' %}
 <div class="mb-3">
                         <label for="exchange_rate" class="form-label">本单业务汇率 <span class="text-danger">*</span></label>
@@ -1118,27 +1233,6 @@ document.addEventListener('DOMContentLoaded', function() {
 <script>
 (function() {
     var btn = document.getElementById('quickAddCustomerSubmit'), modalEl = document.getElementById('quickAddCustomerModal'), errorEl = document.getElementById('qaCustError');
-    function selectNewCustomer(customer) {
-        const select = document.getElementById('customer_id');
-        const previousAddress = select.selectedOptions[0]?.dataset.address || '';
-        const shippingAddress = document.getElementById('shipping_address').value;
-        const preserveAddress = Boolean(shippingAddress.trim()) && shippingAddress !== previousAddress;
-        const label = customer.contact_person ? customer.name + ' - ' + customer.contact_person : customer.name;
-        const option = new Option(customer.country ? label + ' (' + customer.country + ')' : label, customer.id);
-        Object.assign(option.dataset, {
-            name: customer.name,
-            sp: customer.salesperson || '',
-            country: customer.country || '',
-            address: customer.address || '',
-            notes: customer.notes || ''
-        });
-        select.add(option);
-        select.value = option.value;
-        document.getElementById('cust_search').value = option.text;
-        document.getElementById('cust_dropdown').classList.remove('show');
-        applyCustomerDetails(option, preserveAddress);
-        select.dispatchEvent(new Event('change', {bubbles: true}));
-    }
     function clear() {
         document.getElementById('qa_cust_name').value='';
         document.getElementById('qa_cust_country').value='';
@@ -1169,7 +1263,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 errorEl.classList.remove('d-none');
                 return;
             }
-            selectNewCustomer(d.customer);
+            selectPiCustomer(d.customer, true);
             clear();
             bootstrap.Modal.getInstance(modalEl).hide();
         })
