@@ -64,7 +64,7 @@ from departments import (
     register_departments, seed_default_department,
 )
 from online_office import migrate_office_draft_versions, online_office_enabled, register_online_office
-from list_preferences import FILTERS as LIST_FILTERS, register_list_preferences
+from list_preferences import FILTERS as LIST_FILTERS, register_filter_reset
 from order_list_sorting import order_page, sort_order_list
 from order_activity import effective_order_updates
 from pdf_generator import generate_pi_pdf
@@ -6586,12 +6586,13 @@ def pi_draft_delete(id):
 @app.route('/pi/create', methods=['GET', 'POST'])
 @login_required
 def pi_create():
+    return_to = _order_list_return('pi_list')
     customers = filter_by_user(Customer.query, Customer, 'salesperson').order_by(Customer.name).all()
     admin_flag = is_admin()
     draft_id = request.values.get('draft_id', type=int)
     draft = _owned_pi_draft(draft_id) if draft_id else None
     if draft and draft.converted_pi_id:
-        return redirect(url_for('pi_detail', id=draft.converted_pi_id))
+        return redirect(url_for('pi_detail', id=draft.converted_pi_id, return_to=return_to))
 
     def render_postback(message):
         """Show a validation error without discarding the submitted PI form."""
@@ -6603,7 +6604,7 @@ def pi_create():
         except ValueError:
             issue_date_value = date.today().strftime('%Y-%m-%d')
         return render_template(
-            'create_pi.html', customers=customers, pi=None,
+            'create_pi.html', customers=customers, return_to=return_to, pi=None,
             today=issue_date_value,
             selected_customer_id=selected_customer_id,
             draft_data=_pi_create_postback_data(request.form, draft),
@@ -6721,7 +6722,7 @@ def pi_create():
             require_pi_access(existing_pi)
             db.session.rollback()
             flash('此 PI 已提交成功，已打开原订单。', 'info')
-            return redirect(url_for('pi_detail', id=existing_pi.id))
+            return redirect(url_for('pi_detail', id=existing_pi.id, return_to=return_to))
 
         if draft:
             expected = request.form.get('draft_version', type=int)
@@ -6800,7 +6801,7 @@ def pi_create():
         db.session.commit()
         session['order_changed'] = pi.id
         flash(f'PI {pi_number} 已创建并生成 PDF。', 'success')
-        return redirect(url_for('pi_detail', id=pi.id))
+        return redirect(url_for('pi_detail', id=pi.id, return_to=return_to))
 
     # GET request
     selected_customer_id = request.args.get('customer_id', type=int)
@@ -6810,7 +6811,7 @@ def pi_create():
         if cust:
             require_customer_access(cust)
             preselected_salesperson = cust.salesperson
-    return render_template('create_pi.html', customers=customers,
+    return render_template('create_pi.html', customers=customers, return_to=return_to,
                            pi=None,
                            today=date.today().strftime('%Y-%m-%d'),
                            selected_customer_id=selected_customer_id,
@@ -7452,8 +7453,6 @@ def _packing_return_to_pi_list(pi_id, source_url=None):
         return None
     query = urllib.parse.parse_qs(source.query, keep_blank_values=True)
     filters = {key: values for key, values in query.items() if key in LIST_FILTERS['pi_list']}
-    # Explicit "all stages" also restores an unfiltered list if another tab
-    # has since changed the account's remembered filters.
     return url_for('pi_list', _anchor=f'pi-row-{pi_id}', **(filters or {'stage': ''}))
 
 
@@ -7938,7 +7937,7 @@ def packing_list_compact_export_pdf(pi_id):
 @login_required
 def pi_detail(id):
     require_pi_access(PI.query.get_or_404(id))
-    return redirect(url_for('pi_edit', id=id))
+    return redirect(url_for('pi_edit', id=id, return_to=_order_list_return('pi_list')))
 
 
 @app.route('/pi/<int:pi_id>/customs-documents', methods=['GET', 'POST'])
@@ -8964,7 +8963,7 @@ def pi_delete(id):
     db.session.commit()
     session['order_changed'] = pi.id
     flash('PI 已移入回收站。', 'success')
-    return redirect(url_for('pi_list'))
+    return redirect(_order_list_return('pi_list') or url_for('pi_list'))
 
 
 @app.route('/pi/<int:id>/copy', methods=['POST'])
@@ -9049,7 +9048,7 @@ def pi_copy(id):
     db.session.commit()
     session['order_changed'] = new_pi.id
     flash(f'已从 {original.pi_number} 复制生成 {pi_number}，现在可以编辑。', 'success')
-    return redirect(url_for('pi_edit', id=new_pi.id))
+    return redirect(url_for('pi_edit', id=new_pi.id, return_to=_order_list_return('pi_list')))
 
 
 def _preload_products(pi):
@@ -9271,6 +9270,8 @@ def _reconcile_pi_items(pi, selected_items):
 @app.route('/pi/<int:id>/edit', methods=['GET', 'POST'])
 @login_required
 def pi_edit(id):
+    return_to = _packing_return_to_pi_list(id)
+    edit_url = url_for('pi_edit', id=id, return_to=return_to)
     pi = PI.query.options(
         joinedload(PI.customer),
         joinedload(PI.items).joinedload(PIItem.product),
@@ -9288,7 +9289,7 @@ def pi_edit(id):
                              source_version=current_version if online_office_enabled() else None)
         show_export_prompt = request.method == 'GET' and request.args.get('saved_version', type=int) == current_version
         response = make_response(render_template(
-            'pi_edit.html', pi=pi, customers=customers,
+            'pi_edit.html', pi=pi, customers=customers, return_to=return_to,
             existing_items=existing_items, preload_products=preload,
             downstream_impact=downstream_impact,
             customs_packing_hint=_customs_packing_hint(pi),
@@ -9301,7 +9302,7 @@ def pi_edit(id):
         if _submitted_version(pi) != (pi.version or 1):
             db.session.rollback()
             flash('该 PI 已被其他人修改，已重新加载最新版本，请核对后再次提交。', 'warning')
-            return redirect(url_for('pi_edit', id=id))
+            return redirect(edit_url)
         before = _snapshot(pi, ['pi_number', 'customer_id', 'contact_snapshot', 'issue_date', 'salesperson', 'currency', 'exchange_rate', 'eur_usd_rate', 'eur_rmb_rate', 'currency_usd_rate', 'currency_rmb_rate', 'fx_reference_date', 'fx_source', 'company', 'total_amount', 'shipping_cost', 'shipping_note', 'shipping_note_en', 'customer_adjustments', 'payment_terms', 'price_terms', 'delivery_time', 'bank_info', 'bank_receiving_account_id', *BANK_SNAPSHOT_FIELDS, 'notes', 'version'])
         before['items'] = [item.to_dict() for item in pi.items]
         old_customer_id = pi.customer_id
@@ -9317,7 +9318,7 @@ def pi_edit(id):
             )
         except ValueError as exc:
             flash(str(exc), 'danger')
-            return redirect(url_for('pi_edit', id=id))
+            return redirect(edit_url)
         bank_info = request.form.get('bank_info', '').strip()
         notes = request.form.get('notes', '').strip()
         issue_date_str = request.form.get('issue_date', '').strip()
@@ -9326,7 +9327,7 @@ def pi_edit(id):
             eur_snapshot = _eur_snapshot(request.form, currency, pi)
         except (ValueError, TypeError) as exc:
             flash(str(exc), 'danger')
-            return redirect(url_for('pi_edit', id=id))
+            return redirect(edit_url)
         try:
             business_exchange_rate = _nonnegative_float(
                 request.form.get('exchange_rate', str(_pi_exchange_rate(pi))),
@@ -9334,10 +9335,10 @@ def pi_edit(id):
             )
         except ValueError as exc:
             flash(str(exc), 'danger')
-            return redirect(url_for('pi_edit', id=id))
+            return redirect(edit_url)
         if business_exchange_rate <= 0:
             flash('本单业务汇率必须大于 0。', 'danger')
-            return redirect(url_for('pi_edit', id=id))
+            return redirect(edit_url)
         company = request.form.get('company', 'klista').strip()
         account_id = request.form.get('account_id', type=int)
         selected_account = db.session.get(Account, account_id) if account_id else None
@@ -9396,7 +9397,7 @@ def pi_edit(id):
                 shipping_cost = round(sum(row['amount'] for row in customer_adjustments), 2)
         except ValueError as exc:
             flash(str(exc), 'danger')
-            return redirect(url_for('pi_edit', id=id))
+            return redirect(edit_url)
 
         try:
             issue_date = datetime.strptime(issue_date_str, '%Y-%m-%d').date() if issue_date_str else pi.issue_date
@@ -9433,25 +9434,25 @@ def pi_edit(id):
                     '该 PI 已有下游业务记录，业务员只能修改备注、地址、条款等非结构信息。',
                     'danger',
                 )
-                return redirect(url_for('pi_edit', id=id))
+                return redirect(edit_url)
             unlock_confirmed = request.form.get('downstream_unlock') == '1'
             change_reason = request.form.get('downstream_change_reason', '').strip()
             if not unlock_confirmed or len(change_reason) < 5:
                 flash('请确认下游影响，并填写至少 5 个字符的修改原因。', 'danger')
-                return redirect(url_for('pi_edit', id=id))
+                return redirect(edit_url)
         else:
             change_reason = ''
 
         item_errors = _validate_pi_item_reconciliation(pi, selected_items)
         if item_errors:
             flash('；'.join(item_errors[:5]), 'danger')
-            return redirect(url_for('pi_edit', id=id))
+            return redirect(edit_url)
         if (
             downstream_impact['payment_count']
             and (pi.currency or 'USD').upper() != currency.upper()
         ):
             flash('该 PI 已有回款记录，不能修改币种；请先按业务流程处理原回款记录。', 'danger')
-            return redirect(url_for('pi_edit', id=id))
+            return redirect(edit_url)
 
         # Update PI record
         pi.contact_snapshot = contact_snapshot
@@ -9526,8 +9527,8 @@ def pi_edit(id):
         session['order_changed'] = pi.id
         flash(f'PI {pi.pi_number} 已更新并重新生成 PDF。', 'success')
         if request.form.get('prompt_after_save') == '1':
-            return redirect(url_for('pi_edit', id=pi.id, saved_version=pi.version))
-        return redirect(url_for('pi_edit', id=pi.id))
+            return redirect(url_for('pi_edit', id=pi.id, return_to=return_to, saved_version=pi.version))
+        return redirect(edit_url)
 
     # GET request
     return render_edit_page()
@@ -11620,7 +11621,7 @@ def eur_reference_rates():
         return jsonify(error='参考汇率暂时无法获取，请手动填写两项欧元汇率。'), 503
 
 
-register_list_preferences(app, get_current_user)
+register_filter_reset(app)
 
 if __name__ == '__main__':
     print(f"App root: {APP_ROOT}")

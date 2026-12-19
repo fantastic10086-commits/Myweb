@@ -710,7 +710,9 @@ var defaultBusinessRate = {{ exchange_rate|tojson }};
             document.getElementById('draft_id').value = result.id;
             document.getElementById('draft_version').value = result.version;
             // Reloading is unnecessary: subsequent saves keep selected Files and the original draft sources.
-            history.replaceState(null, '', {{ url_for('pi_create')|tojson }} + '?draft_id=' + result.id);
+            const draftUrl = new URL({{ url_for('pi_create', return_to=return_to)|tojson }}, location.origin);
+            draftUrl.searchParams.set('draft_id', result.id);
+            history.replaceState(null, '', draftUrl);
             document.getElementById('draft_status').textContent = '草稿已保存，可从“我的草稿”继续填写。';
         } catch (error) { alert(error.message); }
         finally { button.disabled = false; }
@@ -807,7 +809,7 @@ document.addEventListener('DOMContentLoaded', function() {
 <div class="row mb-3">
     <div class="col">
         <h2><i class="bi bi-file-earmark-plus me-2"></i>新建形式发票</h2>
-        <a href="{{ url_for('pi_list') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> 返回 PI 列表</a>
+        <a href="{{ return_to or url_for('pi_list') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> 返回 PI 列表</a>
     </div>
 </div>
 
@@ -817,7 +819,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
 <div id="submit_status" style="background:#fff3cd;border:2px solid #ffc107;padding:8px 10px;margin:8px 0;font-size:14px;font-weight:bold;">📋 表单已加载，可以创建 PI。</div>
 {% if customers %}
-<form enctype="multipart/form-data" method="post" action="{{ url_for('pi_create') }}" id="pi-form">
+<form enctype="multipart/form-data" method="post" action="{{ url_for('pi_create', return_to=return_to) }}" id="pi-form">
     <div class="mb-3"><a href="{{ url_for('pi_drafts') }}">我的草稿</a><span class="text-muted ms-2">未填写完整也可以暂存，保存后可继续编辑。</span></div>
     <input type="hidden" name="pi_submission_token" value="{{ pi_submission_token }}">
     <input type="hidden" id="draft_id" name="draft_id" value="{{ draft_id or '' }}">

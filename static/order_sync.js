@@ -71,7 +71,8 @@
         try {
             const y = sessionStorage.getItem(key);
             sessionStorage.removeItem(key);
-            if (y && document.referrer && new URL(document.referrer).pathname !== location.pathname)
+            if (y && document.referrer && new URL(document.referrer).searchParams.has('return_to')
+                    && (location.search || location.hash))
                 requestAnimationFrame(() => scrollTo(0, Number(y)));
         } catch (_) {}
     });

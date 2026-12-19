@@ -6,7 +6,7 @@ from models import db,Customer,PI,PIItem,Payment,Product
 class ProfitFilterTests(unittest.TestCase):
  @classmethod
  def setUpClass(cls):fixture.SecuritySmokeTests.setUpClass()
- def test_filters_summary_memory_and_access(self):
+ def test_filters_summary_reset_and_access(self):
   h=fixture.SecuritySmokeTests();h.setUp()
   with fixture.application.app.app_context():
    product=Product.query.first()
@@ -30,7 +30,7 @@ class ProfitFilterTests(unittest.TestCase):
    self.assertEqual(context['country_filter'],'中国')
    self.assertIn('id="profitCustomerFilter"',r.text);self.assertIn('id="profitCountryFilter"',r.text)
    self.assertLess(r.text.index('name="date_to"'),r.text.index('id="profitCustomerFilter"'))
-   restored=h.client.get('/profit-report');self.assertEqual(restored.status_code,302);self.assertIn('customer_name=Alpha',restored.location);self.assertIn('country=China',restored.location)
+   fresh=h.client.get('/profit-report');self.assertEqual(fresh.status_code,200);self.assertEqual(len(captured[-1]['pi_list']),2)
    h.client.get('/profit-report?customer_name=Alpha&country=美国');self.assertEqual(len(captured[-1]['pi_list']),0);self.assertEqual(captured[-1]['summary']['received_rmb'],0)
    h.client.get('/profit-report?customer_name=Anna&country=中国&profit_status=incomplete_cost');self.assertEqual(len(captured[-1]['pi_list']),1)
    cleared=h.client.get('/profit-report?clear_filters=1',follow_redirects=True);self.assertEqual(cleared.status_code,200);self.assertEqual(len(captured[-1]['pi_list']),2)

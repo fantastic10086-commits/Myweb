@@ -1,7 +1,6 @@
 """PI charge filtering across legacy invoices, multiple charges and saved queries."""
 import unittest
 from datetime import datetime
-from urllib.parse import parse_qs, urlparse
 from unittest.mock import patch
 
 import security_smoke as fixture
@@ -90,17 +89,12 @@ class FreightFilterTests(unittest.TestCase):
         _, context = self.listing(international_freight='yes', salesperson='Bob')
         self.assertEqual([p.pi_number for p in context['pis']], ['FREIGHT-BOB'])
 
-    def test_restore_clear_and_empty_selection(self):
+    def test_reset_and_empty_selection(self):
         self.listing(international_freight='no', stage='customs')
         self.client.get('/')
-        restored = self.client.get('/pi/list')
-        self.assertEqual(restored.status_code, 302)
-        params = parse_qs(urlparse(restored.location).query)
-        self.assertEqual(params['international_freight'], ['no'])
-        self.assertEqual(params['stage'], ['customs'])
-        self.listing(international_freight='')
-        params = parse_qs(urlparse(self.client.get('/pi/list').location).query, keep_blank_values=True)
-        self.assertEqual(params['international_freight'], [''])
+        self.assertEqual(self.client.get('/pi/list').status_code, 200)
+        _, context = self.listing(international_freight='')
+        self.assertEqual(context['international_freight'], '')
         self.client.get('/pi/list?clear_filters=1', follow_redirects=True)
         self.assertEqual(self.client.get('/pi/list').status_code, 200)
 

@@ -148,15 +148,10 @@ class OrderListSortingTests(unittest.TestCase):
             context, _ = self.page(path, dict(pi_number='PI-SORT-', date_from='2026-11-01', date_to='2026-11-01'))
             self.assertEqual(context['pis'], self.expected('001'))
 
-    def test_sort_and_filters_are_restored_and_clear_resets_default(self):
+    def test_sort_and_filters_reset_on_new_navigation(self):
         for path in self.paths:
             with self.subTest(path=path):
                 self.page(path, dict(pi_number='PI-SORT-', sort='pi_number', direction='asc'))
-                restored = self.client.get(path)
-                self.assertEqual(restored.status_code, 302)
-                query = parse_qs(urlparse(restored.location).query)
-                self.assertEqual(query, {'pi_number': ['PI-SORT-'], 'sort': ['pi_number'], 'direction': ['asc']})
-                self.assertEqual(self.client.get(path + '?clear_filters=1', follow_redirects=True).status_code, 200)
                 context, _ = self.page(path)
                 self.assertEqual((context['sort_key'], context['sort_direction']), ('updated_at', 'desc'))
                 if path == '/pi/list':

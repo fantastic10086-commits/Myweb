@@ -1,6 +1,5 @@
 import unittest
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
 
 import security_smoke as fixture
 from models import db, Customer, PI
@@ -20,7 +19,7 @@ class OrderPages(unittest.TestCase):
                                   received_amount=1))
             db.session.commit()
 
-    def test_full_totals_sort_and_memory(self):
+    def test_full_totals_sort_and_fresh_navigation(self):
         h = fixture.SecuritySmokeTests()
         h.setUp()
         h.login('admin-test')
@@ -46,6 +45,10 @@ class OrderPages(unittest.TestCase):
                 background = h.client.get(path, query_string={'page': 1},
                                           headers={'X-Order-Refresh': '1'})
                 self.assertEqual(background.status_code, 200)
-                self.assertEqual(parse_qs(urlsplit(h.client.get(path).location).query)['page'], ['2'])
+                self.assertEqual(h.client.get(path).status_code, 200)
+                self.assertEqual(call.call_args.kwargs['pagination']['page'], 1)
+                h.client.get(context['pagination']['links'][3])
+                self.assertEqual(call.call_args.kwargs['pagination']['page'], 3)
+                self.assertEqual(call.call_args.kwargs['pagination']['total'], 101)
                 h.client.get(path, query_string=dict(params, page=999))
                 self.assertEqual(call.call_args.kwargs['pagination']['page'], 3)
