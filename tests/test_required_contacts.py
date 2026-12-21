@@ -13,12 +13,15 @@ class RequiredContactsTests(unittest.TestCase):
   self.assertEqual(h.client.post('/api/customers/add',data=base).status_code,400)
   self.assertEqual(h.client.post('/api/customers/add',data=dict(base,contacts_json='[]')).status_code,400)
   entry=dict(name='Maria',position='Manager',phone='123',email='maria@example.com',whatsapp='456',wechat='maria',note='联系备注',is_default=True)
-  r=h.client.post('/api/customers/add',data=dict(base,contacts_json=json.dumps([entry])))
+  r=h.client.post('/api/customers/add',data=dict(base,address='Main St',notes='客户信息',contacts_json=json.dumps([entry])))
   self.assertEqual(r.status_code,200,r.data)
+  self.assertEqual(r.json['customer']['address'],'Main St')
+  self.assertEqual(r.json['customer']['notes'],'客户信息')
   cid=r.json['customer']['id']
   with fixture.application.app.app_context():
    customer=db.session.get(Customer,cid);saved=customer.contact_entries[0]
    for key,value in entry.items():self.assertEqual(saved[key],value)
+   self.assertEqual((customer.address,customer.notes),('Main St','客户信息'))
    version=customer.version
   edit=f'/customers/{cid}/edit'
   r=h.client.post(edit,data={'csrf_token':csrf,'version':version,'name':'Must not change','contacts_json':'[]'})
@@ -38,6 +41,8 @@ class RequiredContactsTests(unittest.TestCase):
    page=h.client.get(path)
    self.assertEqual(page.status_code,200)
    self.assertIn('联系人姓名（必填）',page.text)
+   self.assertIn('id="qa_cust_address"',page.text)
+   self.assertIn('id="qa_cust_notes"',page.text)
    self.assertIn('qaContactDetails',page.text)
    self.assertIn('quick_customer_contact.js',page.text)
    self.assertIn('appendQuickCustomerContact(fd)',page.text)

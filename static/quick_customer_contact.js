@@ -1,5 +1,5 @@
 window.resetQuickCustomerContact = function () {
-    ['position', 'phone', 'email', 'whatsapp', 'wechat', 'note'].forEach(function(key) {
+    ['address', 'notes', 'position', 'phone', 'email', 'whatsapp', 'wechat', 'note'].forEach(function(key) {
         document.getElementById('qa_cust_' + key).value = '';
     });
     document.getElementById('qaContactDetails').open = false;
@@ -21,6 +21,8 @@ window.appendQuickCustomerContact = function (form) {
         }
     });
     if (invalid) return '请检查联系人其他信息。';
+    form.append('address', document.getElementById('qa_cust_address').value.trim());
+    form.append('notes', document.getElementById('qa_cust_notes').value.trim());
     form.append('contacts_json', JSON.stringify([contact]));
     return '';
 };

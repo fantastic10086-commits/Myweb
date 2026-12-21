@@ -1204,7 +1204,7 @@ document.addEventListener('DOMContentLoaded', function() {
 </script>
 
 <div class="modal fade" id="quickAddCustomerModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog"><div class="modal-content">
+    <div class="modal-dialog modal-dialog-scrollable"><div class="modal-content">
         <div class="modal-header"><h5 class="modal-title"><i class="bi bi-person-plus me-1"></i>快速新增客户</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
         <div class="modal-body">
             <div id="qaCustError" class="alert alert-danger d-none"></div>
@@ -1231,7 +1231,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button><button type="button" class="btn btn-primary" id="quickAddCustomerSubmit"><i class="bi bi-check-lg"></i> 添加客户</button></div>
     </div></div>
 </div>
-<script src="{{ url_for('static', filename='quick_customer_contact.js') }}"></script>
+<script src="{{ url_for('static', filename='quick_customer_contact.js', v='customer-address-1') }}"></script>
 <script>
 (function() {
     var btn = document.getElementById('quickAddCustomerSubmit'), modalEl = document.getElementById('quickAddCustomerModal'), errorEl = document.getElementById('qaCustError');
