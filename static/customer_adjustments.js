@@ -17,23 +17,38 @@
   const columns = form.id === 'pi-form' && parent?.classList.contains('row')
     ? Array.from(parent.children).filter(col => [firstAmount,firstType,firstOperation].some(input => col.contains(input)))
     : [];
-  let collapsed = false;
-  function collapseFirst(value) {
-   collapsed = value;
-   columns.forEach(col => col.hidden = value);
-   parent.classList.toggle('justify-content-end', value);
-   heading.hidden = value;
+  const isOrder = columns.length === 3;
+  const firstRow = document.createElement('div');
+  function setEmpty(empty) {
+   firstRow.hidden = empty;
+   firstRow.classList.toggle('d-none', empty);
   }
-  if (columns.length === 3) {
+  function styleRemove(button) {
+   button.className = 'btn btn-sm btn-outline-danger pi-structural-control flex-shrink-0';
+   button.title = '删除这条客户费用 / 折扣';
+   button.setAttribute('aria-label', button.title);
+   button.textContent = '×';
+  }
+  if (isOrder) {
+   // Keep the controls in the form for totals, currency conversion and draft recovery.
+   parent.before(panel);
+   parent.classList.add('justify-content-end');
+   panel.className = 'border-bottom pb-2 mb-3 text-end';
+   heading.remove();
+   firstRow.className = 'row g-2 justify-content-end text-start mb-2';
+   firstRow.append(...columns);
+   panel.prepend(firstRow);
+   list.className = 'text-start ms-auto col-lg-8';
+   add.className = 'btn btn-link text-decoration-none pi-structural-control';
+   add.textContent = '添加费用';
+   add.disabled = firstAmount.disabled;
    const wrap = document.createElement('div');
    wrap.className = 'd-flex align-items-center gap-2';
    const remove = document.createElement('button');
    remove.type = 'button';
    remove.id = 'removeFirstAdjustment';
-   remove.className = 'btn btn-sm btn-outline-danger pi-structural-control flex-shrink-0';
-   remove.title = '删除这条客户费用 / 折扣';
-   remove.setAttribute('aria-label', remove.title);
-   remove.textContent = '×';
+   styleRemove(remove);
+   remove.disabled = firstAmount.disabled;
    firstType.before(wrap);
    firstType.style.minWidth = '0';
    wrap.append(firstType, remove);
@@ -47,11 +62,11 @@
     firstAmount.value = next ? next.amount.value : '0.00';
     firstOperation.value = next?.operation.value || 'add';
     next?.el.remove();
-    if (!next) collapseFirst(true);
+    if (!next) setEmpty(true);
     firstAmount.dispatchEvent(new Event('input', {bubbles:true}));
    });
   }
-  function sync(){hidden.value=JSON.stringify(collapsed ? [] : [{name:firstType.value,amount:base()},...rows.map(r=>({name:r.type.value,amount:(r.operation.value==='subtract'?-1:1)*(Math.abs(Number(r.amount.value))||0)}))]);}
+  function sync(){hidden.value=JSON.stringify(firstRow.hidden ? [] : [{name:firstType.value,amount:base()},...rows.map(r=>({name:r.type.value,amount:(r.operation.value==='subtract'?-1:1)*(Math.abs(Number(r.amount.value))||0)}))]);}
   function update(){sync();if(typeof updateTotal==='function')updateTotal();else if(typeof recalculateExport==='function')recalculateExport();}
   function addRow(value={}){
    if(rows.length>=29){alert('最多30条费用/折扣。');return;}
@@ -61,6 +76,13 @@
    const operation=document.createElement('select');operation.className='form-select form-select-sm';operation.style.width='100px';operation.add(new Option('＋ 加收','add'));operation.add(new Option('− 扣减','subtract'));operation.value=Number(value.amount)<0?'subtract':'add';
    const amount=document.createElement('input');amount.type='number';amount.min='0';amount.step='.01';amount.className='form-control form-control-sm';amount.style.cssText='flex:1;min-width:100px';amount.value=Math.abs(Number(value.amount)||0).toFixed(2);amount.setAttribute('aria-label','费用金额');
    const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm btn-outline-danger';remove.textContent='删除';
+   if (isOrder) {
+    styleRemove(remove);
+    for (const control of [type, operation, amount, remove]) {
+     control.classList.add('pi-structural-control');
+     control.disabled = firstAmount.disabled;
+    }
+   }
    const row={el,type,operation,amount};rows.push(row);el.append(type,operation,amount,remove);list.appendChild(el);
    [type,operation,amount].forEach(control=>control.addEventListener('input',update));remove.addEventListener('click',()=>{rows=rows.filter(r=>r!==row);el.remove();update();});
   }
@@ -68,6 +90,10 @@
   function loadInitialRows(){
    list.replaceChildren();
    rows=[];
+   if (isOrder) {
+    initial = initial.filter(row => row.name || Number(row.amount));
+    setEmpty(!initial.length && !base() && !firstType.value);
+   }
    if(!initial.length)return;
    const first=initial[0];
    if(first.name&&!Array.from(firstType.options).some(o=>o.value===first.name))firstType.add(new Option(first.name,first.name));
@@ -77,11 +103,11 @@
    initial.slice(1).forEach(addRow);
   }
   loadInitialRows();
-  form.addEventListener('reset',()=>queueMicrotask(()=>{if(collapsed)collapseFirst(false);loadInitialRows();update();}));
+  form.addEventListener('reset',()=>queueMicrotask(()=>{loadInitialRows();update();}));
   if(typeof adjustmentUsd!=='undefined'&&typeof toUsd==='function')adjustmentUsd=toUsd(base());
   add.addEventListener('click',()=>{
-   if (collapsed) {
-    collapseFirst(false);
+   if (firstRow.hidden) {
+    setEmpty(false);
     firstAmount.focus();
     firstAmount.select();
    } else addRow();
