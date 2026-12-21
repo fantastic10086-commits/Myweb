@@ -412,8 +412,8 @@ class SecuritySmokeTests(unittest.TestCase):
             self.login('alice')
             path = f'/pi/{pi_id}/customs-documents'
             edit_html = self.client.get(f'/pi/{pi_id}/edit').get_data(as_text=True)
-            self.assertIn(f'href="{path}"', edit_html)
-            self.assertIn('装箱资料待补充，可先保存草稿并导出。', edit_html)
+            self.assertNotIn(f'href="{path}"', edit_html)
+            self.assertNotIn('装箱资料待补充，可先保存草稿并导出。', edit_html)
             declaration = self.client.get(f'/api/pi/{pi_id}/customs-declaration').get_json()
             self.assertIn('装箱资料待补充', declaration['packing_hint'])
             self.assertIsNone(declaration['customs_required'])
@@ -518,7 +518,9 @@ class SecuritySmokeTests(unittest.TestCase):
                                  ('总毛重', '4.00 kg'), ('总体积', '0.0120 m³')]:
                 self.assertIn(f'{label} <strong>{value}</strong>', preview)
             editor = self.client.get(f'/pi/{pi_id}/edit').get_data(as_text=True)
-            self.assertLess(editor.index(f'href="{customs_path}"'), editor.index('id="editOrderInformation"'))
+            self.assertNotIn(f'href="{customs_path}"', editor)
+            dispatch = self.client.get(f'/pi/{pi_id}/dispatch').get_data(as_text=True)
+            self.assertIn(f'href="{customs_path}"', dispatch)
             confirm_customs(0)
             check_workbook(draft=False, gross=2, height=30)
 
@@ -1080,7 +1082,7 @@ class SecuritySmokeTests(unittest.TestCase):
             self.assertIn(f'<form action="/pi/{pi_id}/copy" method="post"', html)
             self.assertIn('订单真实成本（内部）', html)
             self.assertIn(f'href="/expenses/{expense_id}/attachment"', html)
-            self.assertIn(f'href="/pi/{pi_id}/customs-documents"', html)
+            self.assertNotIn(f'href="/pi/{pi_id}/customs-documents"', html)
             self.assertIn('该 PI 已有下游业务记录，结构信息已锁定', html)
             self.assertIn('回款 1 笔', html)
             self.assertIn('采购 1 行 / 1 家供应商', html)

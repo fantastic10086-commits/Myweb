@@ -499,14 +499,6 @@
         <a href="{{ return_to or url_for('pi_list') }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> 返回 PI 列表</a>
     </div>
     <div class="d-flex flex-wrap align-items-start gap-2">
-        <div class="d-flex flex-column align-items-start gap-1">
-            <a href="{{ url_for('customs_document_edit', pi_id=pi.id) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary" {% if customs_packing_hint %}aria-describedby="piCustomsPackingHint"{% endif %}>
-                <i class="bi bi-file-earmark-spreadsheet me-1" aria-hidden="true"></i>报关资料
-            </a>
-            {% if customs_packing_hint %}
-            <small class="text-warning-emphasis" id="piCustomsPackingHint">{{ customs_packing_hint }}</small>
-            {% endif %}
-        </div>
         <a href="{{ url_for('customer_detail', id=pi.customer_id, order_folder=pi.id, _anchor='customer-files') }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">
             <i class="bi bi-folder2-open me-1" aria-hidden="true"></i>订单照片 / 文件夹
         </a>

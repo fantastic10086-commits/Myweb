@@ -9463,7 +9463,6 @@ def pi_edit(id):
             source_options=_field_options('customer_source'),
             existing_items=existing_items, preload_products=preload,
             downstream_impact=downstream_impact,
-            customs_packing_hint=_customs_packing_hint(pi),
             export_url=export_url, show_export_prompt=show_export_prompt,
         ))
         response.headers['Cache-Control'] = 'no-store'
