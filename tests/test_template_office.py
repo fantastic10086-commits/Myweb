@@ -153,6 +153,8 @@ class TemplateOfficeTests(TestCase):
         plugin = self.anon.get(local_url(plugins['pluginsData'][0]))
         self.assertEqual(plugin.headers['Access-Control-Allow-Origin'], EDITOR)
         panel = self.anon.get(local_url(urljoin(plugins['pluginsData'][0], plugin.json['variations'][0]['url'])))
+        self.assertIn('id="fieldList"', panel.text)
+        self.assertIn('data-field="delivery_time"', panel.text)
         self.assertIn('data-field="customer_name"', panel.text)
         self.assertIn('data-field="item.quantity"', panel.text)
         self.assertIn(f'frame-ancestors {ORIGIN} {EDITOR}', panel.headers['Content-Security-Policy'])

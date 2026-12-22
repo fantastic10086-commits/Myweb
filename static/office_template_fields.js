@@ -1,6 +1,7 @@
 (() => {
     const status = document.getElementById('fieldStatus');
     const search = document.getElementById('fieldSearch');
+    const list = document.getElementById('fieldList');
     const groups = [...document.querySelectorAll('details')];
     const buttons = [...document.querySelectorAll('[data-field]')];
 
@@ -22,11 +23,14 @@
         for (const group of groups) {
             const fields = [...group.querySelectorAll('[data-field]')];
             for (const button of fields) {
-                button.hidden = !button.textContent.includes(query) && !button.dataset.field.includes(query);
+                const alias = button.dataset.field === 'delivery_time' ? '交货时间' : '';
+                button.hidden = ![button.textContent, button.dataset.field, alias]
+                    .some(value => value.toLowerCase().includes(query));
             }
             group.hidden = fields.every(button => button.hidden);
             if (query && !group.hidden) group.open = true;
         }
+        list.scrollTop = 0;
     });
 
     for (const button of buttons) {
