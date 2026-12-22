@@ -237,6 +237,28 @@ class OnlineOfficeTests(TestCase):
         self.assertEqual(self.callback(config, {'status': 7, 'userdata': pending['requestId']}).json['error'], 0)
         self.assertEqual(self.client.get(draft['statusUrl']).json['state'], 'failed')
 
+    def test_pi_address_uses_order_then_customer_on_rebuild(self):
+        with application.app.app_context():
+            pi = db.session.get(PI, self.pi_id)
+            previous = pi.shipping_address, pi.customer.address
+            pi.shipping_address, pi.customer.address = 'Order A\nSuite 2', 'Customer B'
+            db.session.commit()
+        try:
+            draft = self.open()
+            for expected in ('Order A\nSuite 2', 'Customer B'):
+                if expected == 'Customer B':
+                    draft = self.open(reset_key=draft['config']['document']['key'],
+                                      reset_revision=draft['revision'], shipping_address='  ')
+                data = self.anon.get(local_url(draft['config']['document']['url'])).data
+                book = load_workbook(BytesIO(data))
+                self.assertEqual(book.active['F12'].value, expected)
+                book.close()
+        finally:
+            with application.app.app_context():
+                pi = db.session.get(PI, self.pi_id)
+                pi.shipping_address, pi.customer.address = previous
+                db.session.commit()
+
     def test_reset_rebuilds_from_current_pi_and_retires_old_editor(self):
         initial = self.open()
         form = {'template_id': self.template, 'reset_key': initial['config']['document']['key'],

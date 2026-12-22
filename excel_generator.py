@@ -5,6 +5,7 @@ PI Excel Generator — matches PDF side-by-side layout, A4 portrait.
 """
 
 from country_names import english_country
+from document_export import pi_export_address
 import os
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, Border, Side, PatternFill
@@ -106,9 +107,14 @@ def generate_pi_excel(pi, output_dir):
         if contact.get('phone', ''):
             ws.cell(row=r, column=4, value='Phone:').font = b9
             ws.cell(row=r, column=5, value=contact.get('phone', '')).font = n9; r += 1
-        if customer.address:
+        address = pi_export_address(pi)
+        if address:
             ws.cell(row=r, column=4, value='Address:').font = b9
-            ws.cell(row=r, column=5, value=customer.address).font = n9; ws.cell(row=r, column=5).alignment = lft; r += 1
+            cell = ws.cell(row=r, column=5, value=address)
+            cell.data_type = 's'
+            cell.font = n9
+            cell.alignment = lft
+            r += 1
         if customer.notes:
             ws.cell(row=r, column=4, value='Customer Notes:').font = b9
             ws.cell(row=r, column=5, value=customer.notes).font = n9

@@ -6,6 +6,7 @@ Generates A4-sized professional foreign trade PI documents.
 """
 
 from country_names import english_country
+from document_export import pi_export_address
 import os
 import glob
 from datetime import datetime
@@ -272,7 +273,7 @@ def generate_pi_pdf(pi, output_dir, salesperson_info=None):
         [Paragraph('<b>Country:</b>', info_style), Paragraph(english_country(customer.country), info_style)],
         [Paragraph('<b>Email:</b>', info_style), Paragraph(contact.get('email', '') or '', info_style)],
         [Paragraph('<b>Phone:</b>', info_style), Paragraph(contact.get('phone', '') or '', info_style)],
-        [Paragraph('<b>Address:</b>', info_style), Paragraph(customer.address or '', info_style)],
+        [Paragraph('<b>Address:</b>', info_style), Paragraph(escape(pi_export_address(pi)).replace('\n', '<br/>'), info_style)],
     ]
     customer_info_table = Table(customer_info_data, colWidths=[70, 250])
     customer_info_table.setStyle(TableStyle([

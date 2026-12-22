@@ -10050,6 +10050,7 @@ def _render_pi_export(export_pi, template, output_format, work_dir, preview=Fals
         fit_contract_text=(template.code == 'trade-contract'),
         live_calculations=live_calculations,
         system_layout=template.code == 'system-default',
+        pi_address=template.code in ('system-default', 'qisuo-legacy'),
     )
     if not needs_pdf:
         return excel_path, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'

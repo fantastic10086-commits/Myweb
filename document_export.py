@@ -152,6 +152,11 @@ def _set_safe_excel_text(cell, value):
         cell.data_type = 's'
 
 
+def pi_export_address(pi):
+    address = (getattr(pi, 'shipping_address', '') or '').strip()
+    return address or getattr(getattr(pi, 'customer', None), 'address', '') or ''
+
+
 def _fixed_values(pi, salesperson_info):
     customer = getattr(pi, 'customer', None)
     contact = getattr(pi, 'contact_info', None)
@@ -796,17 +801,23 @@ def pdf_render_key(pi, template, template_path, salesperson_info, upload_dir):
     for name in names:
         path = os.path.join(upload_dir, name)
         images[name] = digest(path) if os.path.isfile(path) else None
-    inputs = [pi.id, template.id, template.code, digest(template_path),
+    inputs = ['pi-address-v2', pi.id, template.id, template.code, digest(template_path),
               _fixed_values(pi, salesperson_info), adjustment_rows(pi), items, images]
     return ('pi', hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).digest())
 
 
 def render_excel_template(template_path, pi, output_path, salesperson_info=None, upload_dir='',
-                          fit_contract_text=False, live_calculations=False, system_layout=False):
+                          fit_contract_text=False, live_calculations=False, system_layout=False,
+                          pi_address=False):
     """Fill a trusted .xlsx layout without modifying the source workbook."""
-    validate_template(template_path)
+    placeholders = validate_template(template_path)
     workbook = load_workbook(template_path, data_only=False, read_only=False, keep_links=False, rich_text=True)
     fixed_values = _fixed_values(pi, salesperson_info or {})
+    if pi_address:
+        # Older PI layouts use customer_address as their sole destination field.
+        fixed_values['shipping_address'] = pi_export_address(pi)
+        if 'shipping_address' not in placeholders:
+            fixed_values['customer_address'] = fixed_values['shipping_address']
     details = adjustment_rows(pi)
     if len(details) > 1:
         fixed_values['shipping_note'] = adjustment_description(pi)
