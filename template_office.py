@@ -235,6 +235,7 @@ def register_template_office(app, *, admin_required, current_user, current_passw
         response = current_app.make_response(render_template(
             'office_template_fields.html',
             field_groups=CUSTOMS_FIELD_GROUPS if kind == 'customs' else PLACEHOLDER_GROUPS,
+            plugin_guid=CUSTOMS_FIELDS_PLUGIN if kind == 'customs' else FIELDS_PLUGIN,
             office_url=office_origin))
         response.headers['Content-Security-Policy'] = (
             f"frame-ancestors {pi_origin} {office_origin}; "

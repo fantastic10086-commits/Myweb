@@ -18,8 +18,7 @@
         button:hover, button:focus-visible { background: #e9f2fc; cursor: pointer; }
         #fieldStatus { min-height: 1.4em; margin: .4rem 0; color: #495057; }
     </style>
-    <script src="{{ office_url }}/sdkjs-plugins/v1/plugins.js" defer></script>
-    <script src="{{ url_for('static', filename='office_template_fields.js', v='2') }}" defer></script>
+    <script src="{{ url_for('static', filename='office_template_fields.js', v='3') }}" data-office="{{ office_url }}" data-guid="{{ plugin_guid }}" defer></script>
 </head>
 <body>
     <label for="fieldSearch">可插入字段</label>
