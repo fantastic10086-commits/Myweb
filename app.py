@@ -49,6 +49,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.orm.exc import StaleDataError
+from receipt_ownership import record_handover, receipt_owner
 from models import (
     db, Currency, PINumberSequence, PICreateSubmission, Customer, CustomerType, CustomerFollowUp, CustomerFile, CustomerFolder, Product, PI, PIItem, PIDraft, Salesperson, User, Account,
     FieldOption, Payment, FinanceReview, Expense, Supplier, Procurement, ProcurementAttachment, AuditLog, DispatchSubmission, PayrollProfile, PayrollSlip,
@@ -4222,7 +4223,7 @@ def customer_file_delete(id):
 def performance_receipts():
     """Active receipts and their shared performance date for stats and payroll."""
     received_on = func.coalesce(FinanceReview.occurred_on, func.date(Payment.created_at, '+8 hours'))
-    query = (db.session.query(Payment, PI, received_on.label('received_on'))
+    query = (db.session.query(Payment, PI, received_on.label('received_on'), receipt_owner(received_on))
              .join(PI, Payment.pi_id == PI.id)
              .outerjoin(FinanceReview, and_(FinanceReview.kind == 'payment', FinanceReview.record_id == Payment.id))
              .options(joinedload(PI.customer))
@@ -4322,8 +4323,9 @@ def sales_stats():
         date_to = today.strftime('%Y-%m-%d')
 
     receipts, receipt_date = performance_receipts()
+    owner = receipt_owner(receipt_date)
     if sp_filter:
-        receipts = receipts.filter(PI.salesperson.in_(sp_filter))
+        receipts = receipts.filter(owner.in_(sp_filter))
     for value, lower in ((date_from, True), (date_to, False)):
         try:
             boundary = datetime.strptime(value, '%Y-%m-%d').date()
@@ -4335,26 +4337,26 @@ def sales_stats():
     if department is not None:
         department_names = [name for name in department_salespeople(department.id, today)
                             if not sp_filter or name in sp_filter]
-        receipts = receipts.filter(PI.salesperson.in_(department_names))
-    team_stats = department_totals(receipts, department_names) if team_view and not exporting else None
+        receipts = receipts.filter(owner.in_(department_names))
+    team_stats = department_totals(receipts, department_names, owner) if team_view and not exporting else None
     if not admin:
-        receipts = receipts.filter(PI.salesperson == viewer.salesperson_name
+        receipts = receipts.filter(owner == viewer.salesperson_name
                                    if viewer.salesperson_name else False)
     rows = receipts.order_by(receipt_date.desc(), Payment.id.desc()).all()
     groups = {name: dict(total=0.0, pis=set(), customers=set())
               for name in department_names if admin}
     details = []
-    for payment, pi, received_on in rows:
+    for payment, pi, received_on, seller in rows:
         if isinstance(received_on, str):
             received_on = date.fromisoformat(received_on)
         amount = payment_to_usd(payment, pi)
-        name = pi.salesperson or '(未分配)'
+        name = seller or '(未分配)'
         group = groups.setdefault(name, dict(total=0.0, pis=set(), customers=set()))
         group['total'] += amount
         group['pis'].add(pi.id)
         group['customers'].add(pi.customer_id)
         details.append(SimpleNamespace(pi=pi, payment=payment, received_on=received_on,
-                                       amount_usd=amount))
+                                       salesperson=seller, amount_usd=amount))
     results = sorted((SimpleNamespace(salesperson=name, total_amount=g['total'],
                        pi_count=len(g['pis']), customer_count=len(g['customers']))
                       for name, g in groups.items()), key=lambda r: (-r.total_amount, r.salesperson))
@@ -4374,10 +4376,10 @@ def sales_stats():
         results = team_stats
     response = make_response(render_template('sales_stats.html', stats=results,
                            grand_total=sum(r.total_amount for r in results),
-                           grand_pi_count=len({pi.id for _, pi, _ in rows}),
+                           grand_pi_count=len({pi.id for _, pi, _, _ in rows}),
                            date_from=date_from, date_to=date_to, preset=preset,
                            sp_filter=sp_filter, receipts=details,
-                           has_rmb=any(pi.currency != 'USD' for _, pi, _ in rows),
+                           has_rmb=any(pi.currency != 'USD' for _, pi, _, _ in rows),
                            departments=departments, department=department, team_view=team_view,
                            viewer_salesperson=viewer.salesperson_name))
     response.headers['Cache-Control'] = 'private, no-store'
@@ -4845,7 +4847,12 @@ def customer_reassign(id):
     customer.salesperson = new_sp
     customer.version = (customer.version or 1) + 1
     # Update all PIs under this customer
-    count = PI.query.filter_by(customer_id=id).update({'salesperson': new_sp})
+    transferred_at = datetime.utcnow()
+    orders = PI.query.filter_by(customer_id=id).all()
+    for order in orders:
+        record_handover(order, new_sp, transferred_at)
+        order.salesperson = new_sp
+    count = len(orders)
     _audit('reassign', 'customer', customer.id, f'将客户从 {old_sp or "未分配"} 转交给 {new_sp}', before=before,
            after=_snapshot(customer, ['name', 'salesperson', 'version']))
     if old_sp != new_sp:
@@ -9627,6 +9634,7 @@ def pi_edit(id):
         # Update PI record
         pi.contact_snapshot = contact_snapshot
         pi.customer_id = customer_id
+        record_handover(pi, salesperson)
         pi.salesperson = salesperson
         pi.currency = currency
         pi.exchange_rate = business_exchange_rate

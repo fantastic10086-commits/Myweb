@@ -10,6 +10,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 
 from fx_rates import payment_to_usd
+from receipt_ownership import receipt_owner
 from models import (db, PI, Payment, PayrollDefaults, PayrollExclusion, PayrollHoliday,
                     PayrollProfile, PayrollSlip, User)
 
@@ -88,21 +89,34 @@ def paid_dates(first, last):
     return {day.isoformat(): days[day] for day in sorted(days)}
 
 
-def month_orders(receipt_query, first, last, employee=None):
+def month_orders(receipt_query, first, last, employee=None, slips=()):
+    # A PI may now contribute to two employees in one month. Previously
+    # confirmed snapshots lacking payment IDs still reserve the whole PI.
+    settled_payments, legacy_pis = set(), set()
+    for slip in slips:
+        for row in (slip.confirmed or {}).get('orders', []):
+            if not row['reason']:
+                if 'payment_ids' in row:
+                    settled_payments.update(row['payment_ids'])
+                else:
+                    legacy_pis.add(row['id'])
     query, received = receipt_query()
     query = (query.add_entity(PayrollExclusion).outerjoin(PayrollExclusion, PI.id == PayrollExclusion.pi_id)
              .filter(received.between(first, last)))
     if employee is not None:
-        query = query.filter(PI.salesperson == employee)
+        query = query.filter(receipt_owner(received) == employee)
     grouped = {}
-    for payment, pi, _, excluded in query.order_by(PI.id, Payment.id).all():
-        orders = grouped.setdefault(pi.salesperson, {})
+    for payment, pi, _, owner, excluded in query.order_by(PI.id, Payment.id).all():
+        if payment.id in settled_payments or pi.id in legacy_pis:
+            continue
+        orders = grouped.setdefault(owner, {})
         if pi.id not in orders:
-            orders[pi.id] = dict(id=pi.id, pi=pi.pi_number, customer=pi.customer.name if pi.customer else '',
+            orders[pi.id] = dict(id=pi.id, payment_ids=[], pi=pi.pi_number, customer=pi.customer.name if pi.customer else '',
                                  usd=D(0), reason=excluded.reason if excluded else '',
                                  operator=excluded.operator if excluded else '',
                                  changed_at=(excluded.changed_at + timedelta(hours=8)).isoformat(timespec='seconds')
                                  if excluded else '')
+        orders[pi.id]['payment_ids'].append(payment.id)
         orders[pi.id]['usd'] += D(str(payment_to_usd(payment, pi)))
     return grouped
 
@@ -116,14 +130,9 @@ def commission(orders):
                 orders=[dict(row, usd=str(money(row['usd']))) for row in orders])
 
 
-def settled_pi_ids(slips):
-    return {row['id'] for slip in slips if slip.confirmed
-            for row in slip.confirmed['orders'] if not row['reason']}
-
-
-def user_commission(user, orders, binding_counts, settled):
+def user_commission(user, orders, binding_counts):
     linked_orders = orders.get(user.salesperson_name, {}) if user.salesperson_name else {}
-    rows = [row for row in linked_orders.values() if row['id'] not in settled]
+    rows = list(linked_orders.values())
     conflict = bool(rows and binding_counts[user.salesperson_name] > 1)
     return dict(commission([] if conflict else rows), binding_conflict=conflict)
 
@@ -197,10 +206,10 @@ def register_payroll(app, *, admin_required, current_user, audit, receipt_query)
     def sheet_sales(user, month, first, last):
         if not user.salesperson_name:
             return commission([])
-        orders = month_orders(receipt_query, first, last, user.salesperson_name)
         counts = {user.salesperson_name: User.query.filter_by(salesperson_name=user.salesperson_name).count()}
         slips = PayrollSlip.query.filter_by(month=month).filter(PayrollSlip.confirmed.isnot(None)).all()
-        return user_commission(user, orders, counts, settled_pi_ids(slips))
+        orders = month_orders(receipt_query, first, last, user.salesperson_name, slips)
+        return user_commission(user, orders, counts)
 
     @bp.get('/<month>/<int:legacy_employee_id>')
     def legacy_sheet(month, legacy_employee_id):
@@ -213,10 +222,9 @@ def register_payroll(app, *, admin_required, current_user, audit, receipt_query)
         employees = User.query.order_by(User.active.desc(), User.username).all()
         profiles = {p.user_id: p for p in PayrollProfile.query.all()}
         slips = {s.user_id: s for s in PayrollSlip.query.filter_by(month=month).all()}
-        orders = month_orders(receipt_query, first, last)
+        orders = month_orders(receipt_query, first, last, slips=slips.values())
         days, social = paid_dates(first, last), default_social()
         counts = Counter(emp.salesperson_name for emp in employees if emp.salesperson_name)
-        settled = settled_pi_ids(slips.values())
         show_inactive = request.args.get('inactive') == '1'
         rows = []
         for emp in employees:
@@ -225,7 +233,7 @@ def register_payroll(app, *, admin_required, current_user, audit, receipt_query)
             slip, profile = slips.get(emp.id), profiles.get(emp.id)
             result = slip.confirmed if slip else None
             if result is None:
-                sales = user_commission(emp, orders, counts, settled)
+                sales = user_commission(emp, orders, counts)
                 result = calculate(profile, slip.inputs, days, social, sales) if slip and profile else sales
             rows.append(dict(emp=emp, result=result, profile=profile, slip=slip))
         return render_template('payroll/index.html', month=month, payday=payday, rows=rows, modes=MODES,

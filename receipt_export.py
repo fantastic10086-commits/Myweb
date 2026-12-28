@@ -13,7 +13,7 @@ def export_receipts(details, date_from='', date_to='', salespeople=(), actual_id
     for r in details:
         pi,p=r.pi,r.payment
         # Do not infer actual arrival dates from registration timestamps.
-        values=[pi.pi_number,pi.customer.name if pi.customer else '',pi.salesperson or '',r.received_on,
+        values=[pi.pi_number,pi.customer.name if pi.customer else '',r.salesperson or '',r.received_on,
                 '实际到账日期' if p.id in actual_ids else '登记日期',p.order_no or '',pi.currency or 'USD',
                 pi.grand_total,p.amount,p.fee or 0,r.amount_usd,p.performance_usd_rate,
                 p.performance_reference_date or '',p.performance_source or '历史汇率',p.receiving_account_name or '',

@@ -44,10 +44,10 @@ def department_salespeople(department_id, today):
     return [name for name, in rows]
 
 
-def department_totals(query, salespeople):
+def department_totals(query, salespeople, owner):
     """Project only the columns needed to total the current team's receipts."""
     rows = (query.enable_eagerloads(False)
-            .with_entities(PI.salesperson, Payment.amount, Payment.performance_usd_rate, PI.currency,
+            .with_entities(owner.label('salesperson'), Payment.amount, Payment.performance_usd_rate, PI.currency,
                            PI.eur_usd_rate, PI.currency_usd_rate, PI.exchange_rate)
             .yield_per(200))
     totals = dict.fromkeys(salespeople, 0.0)

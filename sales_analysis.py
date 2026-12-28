@@ -63,9 +63,9 @@ def summarize(rows, unit, country, salesperson, *, cohort=(), source=''):
     total = Totals()
     markets, team, buyers, periods = (defaultdict(Totals) for _ in range(4))
     leaders = defaultdict(lambda: defaultdict(Totals))
-    for payment, pi, received in rows:
+    for payment, pi, received, owner in rows:
         market = normalize_country(pi.customer.country if pi.customer else '') or '未填写'
-        seller = pi.salesperson or '未分配'
+        seller = owner or '未分配'
         countries.add(market)
         sellers.add(seller)
         if (country and country != market) or (salesperson and salesperson != seller):
