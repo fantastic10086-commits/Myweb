@@ -101,7 +101,7 @@
         showStatus('正在加载模板…');
         const previousKey = session?.config.document.key;
         for (let attempt = 0; attempt < 20; attempt += 1) {
-            const next = await requestState(root.dataset.openUrl, {});
+            const next = await requestState(root.dataset.openUrl, refresh ? {refresh_key: previousKey} : {});
             if (!refresh || previousKey !== next.config.document.key) {
                 session = next;
                 syncing = dirty = false;
@@ -144,5 +144,8 @@
         showStatus(error.message, true);
     }
 
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) window.location.reload();
+    });
     openTemplate().catch(reportError);
 })();

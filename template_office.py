@@ -73,7 +73,14 @@ def register_template_office(app, *, admin_required, current_user, current_passw
         now = datetime.utcnow()
         OfficeTemplateDraft.query.filter(OfficeTemplateDraft.updated_at < now - DRAFT_AGE).delete()
         draft = OfficeTemplateDraft.query.filter_by(template_id=template_id, user_id=user.id).first()
-        if not draft or draft.base_filename != template.filename or draft.auth_version != user.auth_version:
+        # Only an internal ONLYOFFICE reconnect may resume the current session.
+        # A new page always reads the published file and retires the old key.
+        refresh_key = request.form.get('refresh_key')
+        if refresh_key:
+            if (not draft or draft.key != refresh_key or draft.auth_version != user.auth_version
+                    or draft.base_filename != template.filename):
+                return jsonify(error=STALE_TEMPLATE), 409
+        else:
             try:
                 with open(template_path(template), 'rb') as stream:
                     workbook = _valid_workbook(stream.read(MAX_FILE + 1))
@@ -89,18 +96,10 @@ def register_template_office(app, *, admin_required, current_user, current_passw
             draft.workbook = workbook
             draft.revision = 1
             draft.closed = True
-        elif template.template_type == 'customs':
-            try:
-                workbook = _valid_workbook(customs_field_template_bytes(draft.workbook))
-            except (OSError, ValueError, OfficeError) as exc:
-                return jsonify(error=str(exc)), 400
-            if workbook != draft.workbook:
-                draft.workbook = workbook
-                draft.revision += 1
-                draft.closed = True
         if draft.closed:
             draft.key, draft.closed = uuid4().hex, False
             draft.save_request, draft.save_state = '', 'saved'
+            draft.save_started_at = None
         draft.updated_at = now
         db.session.commit()
 

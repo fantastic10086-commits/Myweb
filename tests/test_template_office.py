@@ -110,6 +110,29 @@ class TemplateOfficeTests(TestCase):
                 db.session.commit()
                 (Path(app.config['DOCUMENT_TEMPLATE_DIR']) / new_name).unlink()
 
+    def test_reopen_ignores_unpublished_edits_and_late_callbacks(self):
+        first = self.open_template()
+        key = first['config']['document']['key']
+        workbook = self.workbook_for(first)
+        original = workbook.active['A50'].value
+        workbook.active['A50'] = 'unpublished'
+        changed = BytesIO()
+        workbook.save(changed)
+        workbook.close()
+        payload = {'status': 2, 'url': f'{EDITOR}/file.xlsx'}
+        self.assertEqual(self.callback(first, payload, changed.getvalue()).status_code, 200)
+        url = f'/document-templates/{self.template_id}/office/open'
+        reconnect = self.client.post(url, headers=self.csrf, data={'refresh_key': key}).json
+        self.assertEqual(self.workbook_for(reconnect).active['A50'].value, 'unpublished')
+        reopened = self.open_template()
+        old_key = reconnect['config']['document']['key']
+        self.assertNotEqual(old_key, reopened['config']['document']['key'])
+        self.assertEqual(self.client.post(url, headers=self.csrf,
+                                         data={'refresh_key': old_key}).status_code, 409)
+        self.assertEqual(self.callback(reconnect, payload, changed.getvalue()).status_code, 200)
+        self.assertEqual(self.publish(reconnect, reconnect['revision']).status_code, 409)
+        self.assertEqual(self.workbook_for(reopened).active['A50'].value, original)
+
     def test_invalid_draft_and_changed_master_cannot_be_published(self):
         draft = self.open_template()
         workbook = self.workbook_for(draft)
@@ -119,9 +142,11 @@ class TemplateOfficeTests(TestCase):
         workbook.close()
         self.assertEqual(self.callback(draft, {'status': 2, 'url': f'{EDITOR}/file.xlsx'},
                                        changed.getvalue()).status_code, 200)
+        revision = self.client.get(draft['statusUrl']).json['revision']
+        self.assertEqual(self.publish(draft, revision).status_code, 400)
         reopened = self.open_template()
         self.assertNotEqual(draft['config']['document']['key'], reopened['config']['document']['key'])
-        self.assertEqual(self.publish(reopened, reopened['revision']).status_code, 400)
+        self.assertNotEqual(self.workbook_for(reopened).active['A50'].value, '{{unknown_field}}')
         with app.app_context():
             master = db.session.get(DocumentTemplate, self.template_id)
             self.assertEqual(master.filename, self.base_filename)
@@ -193,8 +218,10 @@ class TemplateOfficeTests(TestCase):
         workbook.close()
         self.assertEqual(self.callback(draft, {'status': 2, 'url': f'{EDITOR}/file.xlsx'},
                                        changed.getvalue()).status_code, 200)
+        revision = self.client.get(draft['statusUrl']).json['revision']
+        self.assertEqual(self.publish(draft, revision).status_code, 200)
         reopened = self.open_template(template_id)
-        self.assertEqual(self.publish(reopened, reopened['revision']).status_code, 200)
+        self.assertEqual(self.workbook_for(reopened)['报关单']['O1'].value, '{{customer_name}}')
         with app.app_context():
             try:
                 master = db.session.get(DocumentTemplate, template_id)

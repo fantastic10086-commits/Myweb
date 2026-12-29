@@ -22,13 +22,16 @@
         </div>
         <div class="office-status small text-muted" id="templateStatus" role="status">正在加载模板…</div>
     </header>
+    <p class="small text-muted mb-2">
+        <strong>重新打开时仅加载上次发布的版本。</strong>
     {% if template.template_type == 'xlsx' %}
-    <p class="small text-muted mb-2">选中单元格后，可从编辑器左侧插入字段。产品字段请放在同一行，生成单据时会按商品逐行填充。</p>
+        选中单元格后，可从编辑器左侧插入字段。产品字段请放在同一行，生成单据时会按商品逐行填充。
     {% elif template.template_type == 'customs' %}
-    <p class="small text-muted mb-2">选中单元格后，从左侧插入报关字段。商品或装箱明细会按记录重复填充，请将每组明细字段放在连续区域内，保留原来的五个工作表。</p>
+        选中单元格后，从左侧插入报关字段。商品或装箱明细会按记录重复填充，请将每组明细字段放在连续区域内，保留原来的五个工作表。
     {% else %}
-    <p class="small text-muted mb-2">此模板按固定单元格填充数据。可调整样式及打印设置，请保留原有工作表和表头结构。</p>
+        此模板按固定单元格填充数据。可调整样式及打印设置，请保留原有工作表和表头结构。
     {% endif %}
+    </p>
     <div class="office-view border rounded overflow-hidden" id="templateEditorPanel">
         <div class="office-sheet" id="templateEditorMount"></div>
     </div>
@@ -58,5 +61,5 @@
     </div>
 </div>
 <script src="{{ office_url }}/web-apps/apps/api/documents/api.js" defer></script>
-<script src="{{ url_for('static', filename='template_online_office.js', v='1') }}" defer></script>
+<script src="{{ url_for('static', filename='template_online_office.js', v='2') }}" defer></script>
 {% endblock %}
