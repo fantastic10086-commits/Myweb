@@ -17,6 +17,22 @@ from packing_list_export import (
 
 
 class DocumentExportImageTests(unittest.TestCase):
+    def test_pi2_centers_existing_copies_with_or_without_print_options(self):
+        for grid in (None, True):
+            book = Workbook()
+            sheet = book.active
+            sheet['A1'] = 'PI/2'
+            sheet.print_area = 'A1:G1'
+            sheet.print_options.gridLines = grid
+            out = BytesIO()
+            book.save(out)
+            fixed = prepare_pdf_workbook(out.getvalue(), pi_layout=True, center_pi2=True)
+            result = load_workbook(BytesIO(fixed)).active
+            self.assertTrue(result.print_options.horizontalCentered)
+            self.assertTrue(result.print_options.verticalCentered)
+            self.assertEqual(result.print_options.gridLines, grid)
+            self.assertEqual(result['A1'].value, 'PI/2')
+
     def test_pi_print_end_ignores_formatted_tail_but_keeps_long_orders(self):
         for last, width in [(37, 'H'), (41, 'G'), (125, 'H')]:
             with self.subTest(last=last):

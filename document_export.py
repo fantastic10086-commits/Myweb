@@ -806,7 +806,7 @@ def pdf_render_key(pi, template, template_path, salesperson_info, upload_dir):
     for name in names:
         path = os.path.join(upload_dir, name)
         images[name] = digest(path) if os.path.isfile(path) else None
-    inputs = ['pi-print-v4', pi.id, template.id, template.code, digest(template_path),
+    inputs = ['pi-print-v5', pi.id, template.id, template.code, digest(template_path),
               _fixed_values(pi, salesperson_info), adjustment_rows(pi), items, images]
     return ('pi', hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).digest())
 
@@ -900,6 +900,9 @@ def render_excel_template(template_path, pi, output_path, salesperson_info=None,
             sheet.page_setup.fitToWidth = 1
             sheet.page_setup.fitToHeight = 0
             sheet.sheet_properties.pageSetUpPr.fitToPage = True
+            if pi_layout and not system_layout:
+                sheet.print_options.horizontalCentered = True
+                sheet.print_options.verticalCentered = True
             sheet.print_area = _pi_print_area(sheet) if pi_layout and not system_layout else (
                 f'$A$1:${get_column_letter(max(1, sheet.max_column))}'
                 f'${max(1, sheet.max_row)}'

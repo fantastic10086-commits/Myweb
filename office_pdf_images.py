@@ -112,7 +112,37 @@ def _trim_pi_area(source):
         return None
 
 
-def prepare_pdf_workbook(blob, *, pi_layout=False):
+def _center_pi2_sheet(source, changes):
+    """Apply print alignment to existing copies without changing saved Excel data."""
+    name = 'xl/worksheets/sheet1.xml'
+    if name not in source.namelist() or source.getinfo(name).file_size > 4 * 1024 * 1024:
+        return
+    data = source.read(name)
+    if b'<!DOCTYPE' in data:
+        return
+    try:
+        doc = minidom.parseString(data)
+    except ExpatError:
+        return
+    with doc:
+        root = doc.documentElement
+        options = root.getElementsByTagNameNS(root.namespaceURI, 'printOptions')
+        if options:
+            node = options[0]
+        else:
+            # SpreadsheetML places printOptions immediately before pageMargins.
+            margins = root.getElementsByTagNameNS(root.namespaceURI, 'pageMargins')
+            if not margins:
+                return
+            prefix = root.prefix + ':' if root.prefix else ''
+            node = doc.createElementNS(root.namespaceURI, prefix + 'printOptions')
+            root.insertBefore(node, margins[0])
+        node.setAttribute('horizontalCentered', '1')
+        node.setAttribute('verticalCentered', '1')
+        changes[name] = doc.toxml(encoding='utf-8')
+
+
+def prepare_pdf_workbook(blob, *, pi_layout=False, center_pi2=False):
     """Adjust drawing geometry and optional PI print bounds in the copy sent for PDF conversion."""
     with ZipFile(BytesIO(blob)) as source:
         entries = source.infolist()
@@ -121,6 +151,8 @@ def prepare_pdf_workbook(blob, *, pi_layout=False):
         if sum(entry.file_size for entry in entries) > 96 * 1024 * 1024:
             return blob
         changes = {}
+        if center_pi2:
+            _center_pi2_sheet(source, changes)
         if pi_layout:
             book = _trim_pi_area(source)
             if book:
