@@ -1,6 +1,8 @@
 """Fit generated PI photos for the ONLYOFFICE PDF renderer."""
 from io import BytesIO
 import re
+from xml.etree import ElementTree as ET
+from openpyxl.utils import range_boundaries
 from xml.dom import Node, minidom
 from xml.parsers.expat import ExpatError
 from zipfile import ZipFile
@@ -54,8 +56,64 @@ def _fit_photo(anchor):
     return True
 
 
-def prepare_pdf_workbook(blob):
-    """Adjust only drawing geometry in the copy sent for PDF conversion."""
+def _trim_pi_area(source):
+    """Shorten a generated single-sheet PI range without re-saving edited cells."""
+    names = source.namelist()
+    sheet = 'xl/worksheets/sheet1.xml'
+    if sheet not in names or any('vmlDrawing' in name for name in names):
+        return None
+
+    def read_xml(name):
+        if source.getinfo(name).file_size > 4 * 1024 * 1024:
+            raise ValueError
+        data = source.read(name)
+        if b'<!DOCTYPE' in data:
+            raise ValueError
+        return data
+
+    try:
+        book = read_xml('xl/workbook.xml')
+        with minidom.parseString(book) as doc:
+            if len(doc.getElementsByTagNameNS('*', 'sheet')) != 1:
+                return None
+            areas = [n for n in doc.getElementsByTagNameNS('*', 'definedName')
+                     if n.getAttribute('name') == '_xlnm.Print_Area']
+            if len(areas) != 1 or not areas[0].firstChild:
+                return None
+            area = areas[0].firstChild
+            match = re.fullmatch(r"([^!]+!\$A\$1:\$[A-Z]+\$)(\d+)", area.data)
+            if not match:
+                return None
+            root = ET.fromstring(read_xml(sheet))
+            last = 0
+            for row in root.findall('{*}sheetData/{*}row'):
+                # A formula counts even when its cached value is blank.
+                if any(c.find('{*}f') is not None or c.findtext('{*}v')
+                       or any(t.text for t in c.iterfind('.//{*}t'))
+                       for c in row.findall('{*}c')):
+                    last = max(last, int(row.attrib['r']))
+            for name in names:
+                if not _DRAWING_FILE.fullmatch(name):
+                    continue
+                for anchor in ET.fromstring(read_xml(name)):
+                    # Unbounded drawings may extend past the last text row.
+                    end = anchor.findtext('{*}to/{*}row')
+                    if end is None:
+                        return None
+                    last = max(last, int(end) + 1)
+            for merge in root.findall('{*}mergeCells/{*}mergeCell'):
+                start, end = range_boundaries(merge.attrib['ref'])[1::2]
+                if start <= last < end:
+                    last = end
+            if 0 < last < int(match[2]):
+                area.data = match[1] + str(last)
+                return doc.toxml(encoding='utf-8')
+    except (ValueError, KeyError, ExpatError, ET.ParseError):
+        return None
+
+
+def prepare_pdf_workbook(blob, *, pi_layout=False):
+    """Adjust drawing geometry and optional PI print bounds in the copy sent for PDF conversion."""
     with ZipFile(BytesIO(blob)) as source:
         entries = source.infolist()
         # Uploaded workbooks are bounded on ingress. Also bound the amount we
@@ -63,6 +121,10 @@ def prepare_pdf_workbook(blob):
         if sum(entry.file_size for entry in entries) > 96 * 1024 * 1024:
             return blob
         changes = {}
+        if pi_layout:
+            book = _trim_pi_area(source)
+            if book:
+                changes['xl/workbook.xml'] = book
         for entry in entries:
             if not _DRAWING_FILE.fullmatch(entry.filename) or entry.file_size > 4 * 1024 * 1024:
                 continue

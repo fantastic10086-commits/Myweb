@@ -17,6 +17,28 @@ from packing_list_export import (
 
 
 class DocumentExportImageTests(unittest.TestCase):
+    def test_pi_print_end_ignores_formatted_tail_but_keeps_long_orders(self):
+        for last, width in [(37, 'H'), (41, 'G'), (125, 'H')]:
+            with self.subTest(last=last):
+                wb = Workbook()
+                sheet = wb.active
+                sheet['A1'] = 'PI'
+                sheet[f'A{last - 1}'] = '=SUM(B1:B10)'
+                sheet.merge_cells(f'A{last - 1}:{width}{last}')
+                sheet.merge_cells(f'A{last + 1}:{width}{last + 1}')
+                sheet[f'A{last + 2}'].number_format = '0.00'
+                sheet.print_area = f'A1:{width}{last + 2}'
+                sheet.page_setup.fitToHeight = 0
+                out = BytesIO()
+                wb.save(out)
+                original = out.getvalue()
+                self.assertEqual(prepare_pdf_workbook(original), original)
+                fixed = prepare_pdf_workbook(original, pi_layout=True)
+                result = load_workbook(BytesIO(fixed)).active
+                self.assertTrue(str(result.print_area).endswith(f'${width}${last}'))
+                self.assertEqual(result.page_setup.fitToHeight, 0)
+                self.assertEqual(result[f'A{last - 1}'].value, '=SUM(B1:B10)')
+
     def test_compact_packing_product_text_is_truncated_only_when_too_long(self):
         self.assertEqual(
             _compact_product_text('P80 Torch', '8M cable'),

@@ -369,7 +369,12 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
             abort(403)
         if revision is not None and revision != draft.revision:
             abort(409)
-        workbook = prepare_pdf_workbook(draft.workbook) if revision is not None else draft.workbook
+        workbook = draft.workbook
+        if revision is not None:
+            template = db.session.get(DocumentTemplate, draft.template_id)
+            workbook = prepare_pdf_workbook(
+                workbook, pi_layout=bool(template and template.code in ('system-default', 'qisuo-legacy'))
+            )
         return _file_response(workbook, draft.filename, XLSX)
 
     @bp.post('/office/export/<draft_id>/callback')
@@ -411,7 +416,7 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
             return _file_response(cached, name, 'application/pdf', attachment=request.args.get('download') == '1')
         conversion = _api('converter', {
             'async': False, 'filetype': 'xlsx', 'outputtype': 'pdf',
-            'key': f'{draft.id}-{draft.revision}-photos-v1', 'title': draft.filename,
+            'key': f'{draft.id}-{draft.revision}-print-v2', 'title': draft.filename,
             'url': _file_url(draft, current_user(), exact=True),
         })
         file_url = conversion.get('fileUrl')

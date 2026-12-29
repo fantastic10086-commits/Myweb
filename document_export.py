@@ -806,7 +806,7 @@ def pdf_render_key(pi, template, template_path, salesperson_info, upload_dir):
     for name in names:
         path = os.path.join(upload_dir, name)
         images[name] = digest(path) if os.path.isfile(path) else None
-    inputs = ['pi-money-v3', pi.id, template.id, template.code, digest(template_path),
+    inputs = ['pi-print-v4', pi.id, template.id, template.code, digest(template_path),
               _fixed_values(pi, salesperson_info), adjustment_rows(pi), items, images]
     return ('pi', hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).digest())
 
@@ -900,7 +900,7 @@ def render_excel_template(template_path, pi, output_path, salesperson_info=None,
             sheet.page_setup.fitToWidth = 1
             sheet.page_setup.fitToHeight = 0
             sheet.sheet_properties.pageSetUpPr.fitToPage = True
-            sheet.print_area = (
+            sheet.print_area = _pi_print_area(sheet) if pi_layout and not system_layout else (
                 f'$A$1:${get_column_letter(max(1, sheet.max_column))}'
                 f'${max(1, sheet.max_row)}'
             )
@@ -917,6 +917,18 @@ def render_excel_template(template_path, pi, output_path, salesperson_info=None,
     return output_path
 
 
+def _pi_print_area(sheet):
+    last = max((c.row for c in sheet._cells.values()
+                if c.value is not None and str(c.value).strip()), default=1)
+    for drawing in chain(sheet._images, sheet._charts):
+        end = getattr(drawing.anchor, 'to', None)
+        last = max(last, end.row + 1 if end else sheet.max_row)
+    for merged in sheet.merged_cells.ranges:
+        if merged.min_row <= last < merged.max_row:
+            last = merged.max_row
+    return f'A1:{get_column_letter(sheet.max_column)}{last}'
+
+
 def _system_page_setup(workbook):
     for sheet in workbook.worksheets:
         sheet.sheet_view.showGridLines = False
@@ -930,10 +942,7 @@ def _system_page_setup(workbook):
             header=0.12, footer=0.18,
         )
         sheet.print_options.horizontalCentered = True
-        sheet.print_area = (
-            f'$A$1:${get_column_letter(max(1, sheet.max_column))}'
-            f'${max(1, sheet.max_row)}'
-        )
+        sheet.print_area = _pi_print_area(sheet)
         sheet.oddFooter.center.text = 'Page &P of &N'
         sheet.oddFooter.center.size = 8
         sheet.oddFooter.center.color = '6B7280'
