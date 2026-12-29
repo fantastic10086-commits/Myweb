@@ -29,6 +29,23 @@ class RichTextExportTests(unittest.TestCase):
         self.note_font = InlineFont(i=True, color='FF5E6B78')
         self.heading_font = InlineFont(b=True, color='FF111111')
 
+    def test_pi_price_and_amount_formats_survive_live_formulas(self):
+        self.write_template()
+        for currency, symbol in [('USD', '$'), ('EUR', '€'), ('RMB', '¥'), ('HKD', 'HK$')]:
+            self.pi.currency = currency
+            for live in (False, True):
+                render_excel_template(self.template, self.pi, self.output,
+                                      pi_layout=True, live_calculations=live)
+                book = load_workbook(self.output)
+                for row in (2, 3):
+                    quantity, price, amount = book.active[row][1:4]
+                    self.assertNotIn(symbol, quantity.number_format)
+                    self.assertEqual(price.number_format, f'"{symbol}"#,##0.000')
+                    self.assertEqual(amount.number_format, f'"{symbol}"#,##0.00')
+                    self.assertEqual(price.data_type, 'n')
+                    self.assertEqual(amount.data_type, 'f' if live else 'n')
+                book.close()
+
     def write_template(self, *, separate_fees=False):
         workbook = Workbook()
         sheet = workbook.active

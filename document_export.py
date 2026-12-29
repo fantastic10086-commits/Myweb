@@ -657,7 +657,7 @@ def _replace_rich_text(runs, matches, replacement):
     return CellRichText(parts)
 
 
-def _replace_cell(sheet, cell, values, upload_dir):
+def _replace_cell(sheet, cell, values, upload_dir, pi_layout=False):
     if isinstance(cell, MergedCell):
         return
     original = _cell_text(cell)
@@ -685,7 +685,12 @@ def _replace_cell(sheet, cell, values, upload_dir):
                 cell.number_format = 'yyyy-mm-dd'
         elif isinstance(value, (int, float)):
             cell.value = value
-            if key == 'item.unit_price':
+            if pi_layout and key in ('item.unit_price', 'item.amount'):
+                # Keep prices numeric so the editor can recalculate line amounts.
+                symbol = values['currency_symbol'].replace('"', '""')
+                decimals = '000' if key == 'item.unit_price' else '00'
+                cell.number_format = f'"{symbol}"#,##0.{decimals}'
+            elif key == 'item.unit_price':
                 cell.number_format = '#,##0.000'
         elif runs is None:
             _set_safe_excel_text(cell, value)
@@ -801,19 +806,19 @@ def pdf_render_key(pi, template, template_path, salesperson_info, upload_dir):
     for name in names:
         path = os.path.join(upload_dir, name)
         images[name] = digest(path) if os.path.isfile(path) else None
-    inputs = ['pi-address-v2', pi.id, template.id, template.code, digest(template_path),
+    inputs = ['pi-money-v3', pi.id, template.id, template.code, digest(template_path),
               _fixed_values(pi, salesperson_info), adjustment_rows(pi), items, images]
     return ('pi', hashlib.sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).digest())
 
 
 def render_excel_template(template_path, pi, output_path, salesperson_info=None, upload_dir='',
                           fit_contract_text=False, live_calculations=False, system_layout=False,
-                          pi_address=False):
+                          pi_layout=False):
     """Fill a trusted .xlsx layout without modifying the source workbook."""
     placeholders = validate_template(template_path)
     workbook = load_workbook(template_path, data_only=False, read_only=False, keep_links=False, rich_text=True)
     fixed_values = _fixed_values(pi, salesperson_info or {})
-    if pi_address:
+    if pi_layout:
         # Older PI layouts use customer_address as their sole destination field.
         fixed_values['shipping_address'] = pi_export_address(pi)
         if 'shipping_address' not in placeholders:
@@ -865,7 +870,7 @@ def render_excel_template(template_path, pi, output_path, salesperson_info=None,
                 else:
                     values.update(_item_values(None, item_index))
                 for cell in sheet[row_number]:
-                    _replace_cell(sheet, cell, values, upload_dir)
+                    _replace_cell(sheet, cell, values, upload_dir, pi_layout=pi_layout)
 
             text_cells = set()
             expanded_set = set(expanded_rows)
