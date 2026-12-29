@@ -23,13 +23,18 @@ class DocumentExportImageTests(unittest.TestCase):
             sheet = book.active
             sheet['A1'] = 'PI/2'
             sheet.print_area = 'A1:G1'
+            sheet.page_margins.top = (12 if grid else 19.1) / 25.4
+            sheet.page_margins.header = 0.3 if grid else 0.5
+            sheet.print_options.verticalCentered = True if grid else None
             sheet.print_options.gridLines = grid
             out = BytesIO()
             book.save(out)
             fixed = prepare_pdf_workbook(out.getvalue(), pi_layout=True, center_pi2=True)
             result = load_workbook(BytesIO(fixed)).active
             self.assertTrue(result.print_options.horizontalCentered)
-            self.assertTrue(result.print_options.verticalCentered)
+            self.assertIs(result.print_options.verticalCentered, False)
+            self.assertAlmostEqual(result.page_margins.top * 25.4, 12 if grid else 8)
+            self.assertAlmostEqual(result.page_margins.header * 25.4, 7.62 if grid else 4)
             self.assertEqual(result.print_options.gridLines, grid)
             self.assertEqual(result['A1'].value, 'PI/2')
 

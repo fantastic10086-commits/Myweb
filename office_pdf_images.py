@@ -7,6 +7,8 @@ from xml.dom import Node, minidom
 from xml.parsers.expat import ExpatError
 from zipfile import ZipFile
 
+from document_export import pi2_top_margins
+
 
 _DRAWING_NS = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing'
 _DRAWING_FILE = re.compile(r'xl/drawings/drawing\d+\.xml')
@@ -138,7 +140,21 @@ def _center_pi2_sheet(source, changes):
             node = doc.createElementNS(root.namespaceURI, prefix + 'printOptions')
             root.insertBefore(node, margins[0])
         node.setAttribute('horizontalCentered', '1')
-        node.setAttribute('verticalCentered', '1')
+        node.setAttribute('verticalCentered', '0')
+        margins = root.getElementsByTagNameNS(root.namespaceURI, 'pageMargins')
+        if margins:
+            margin = margins[0]
+            try:
+                top = float(margin.getAttribute('top'))
+                header = float(margin.getAttribute('header') or 0)
+            except ValueError:
+                pass
+            else:
+                new_top, new_header = pi2_top_margins(top, header)
+                if new_top != top:
+                    margin.setAttribute('top', str(new_top))
+                if new_header != header:
+                    margin.setAttribute('header', str(new_header))
         changes[name] = doc.toxml(encoding='utf-8')
 
 

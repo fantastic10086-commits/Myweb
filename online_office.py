@@ -417,7 +417,7 @@ def register_online_office(app, *, login_required, current_user, require_pi_acce
             return _file_response(cached, name, 'application/pdf', attachment=request.args.get('download') == '1')
         conversion = _api('converter', {
             'async': False, 'filetype': 'xlsx', 'outputtype': 'pdf',
-            'key': f'{draft.id}-{draft.revision}-print-v3', 'title': draft.filename,
+            'key': f'{draft.id}-{draft.revision}-print-v4', 'title': draft.filename,
             'url': _file_url(draft, current_user(), exact=True),
         })
         file_url = conversion.get('fileUrl')
