@@ -189,7 +189,14 @@
 
 <div class="modal fade" id="productImageModal" tabindex="-1" aria-labelledby="productImageTitle" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
-        <div class="modal-header"><h5 class="modal-title" id="productImageTitle">产品图片</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>
+        <div class="modal-header flex-wrap gap-2">
+            <h5 class="modal-title me-auto" id="productImageTitle">产品图片</h5>
+            <span id="productCopyStatus" class="small" role="status"></span>
+            <button type="button" class="btn btn-sm btn-primary" id="copyProductImage" disabled>
+                <i class="bi bi-copy" aria-hidden="true"></i> 复制图片
+            </button>
+            <button type="button" class="btn-close ms-1" data-bs-dismiss="modal" aria-label="关闭"></button>
+        </div>
         <div class="modal-body text-center">
             <p id="productImageError" class="text-danger d-none">图片加载失败，请关闭后重试。</p>
             <img id="productLargeImage" alt="产品图片" style="max-width:100%;max-height:75vh;object-fit:contain;">
@@ -197,23 +204,66 @@
     </div></div>
 </div>
 <script>
-document.getElementById('productTbody')?.addEventListener('click', function(event) {
-    var button = event.target.closest('.product-image-preview');
-    if (!button) return;
-    var image = document.getElementById('productLargeImage');
-    document.getElementById('productImageError').classList.add('d-none');
-    image.hidden = false;
-    image.alt = button.querySelector('img').alt || '产品图片';
-    image.src = button.dataset.imageUrl;
-    bootstrap.Modal.getOrCreateInstance(document.getElementById('productImageModal')).show();
-});
-document.getElementById('productLargeImage').addEventListener('error', function() {
-    this.hidden = true;
-    document.getElementById('productImageError').classList.remove('d-none');
-});
-document.getElementById('productImageModal').addEventListener('hidden.bs.modal', function() {
-    document.getElementById('productLargeImage').removeAttribute('src');
-});
+(() => {
+    const modal = document.getElementById('productImageModal');
+    const image = document.getElementById('productLargeImage');
+    const copy = document.getElementById('copyProductImage');
+    const status = document.getElementById('productCopyStatus');
+    const error = document.getElementById('productImageError');
+    let preview = 0;
+
+    function resetCopy() {
+        preview++;
+        copy.disabled = true;
+        status.textContent = '';
+    }
+    document.getElementById('productTbody')?.addEventListener('click', event => {
+        const button = event.target.closest('.product-image-preview');
+        if (!button) return;
+        resetCopy();
+        error.classList.add('d-none');
+        image.hidden = false;
+        image.alt = button.querySelector('img').alt || '产品图片';
+        image.src = button.dataset.imageUrl;
+        bootstrap.Modal.getOrCreateInstance(modal).show();
+    });
+    image.addEventListener('load', () => { copy.disabled = !image.naturalWidth; });
+    image.addEventListener('error', () => {
+        resetCopy();
+        image.hidden = true;
+        error.classList.remove('d-none');
+    });
+    modal.addEventListener('hidden.bs.modal', () => {
+        resetCopy();
+        image.removeAttribute('src');
+    });
+    copy.addEventListener('click', async () => {
+        if (copy.disabled) return;
+        if (!navigator.clipboard?.write || !window.ClipboardItem) {
+            status.textContent = '请使用支持图片复制的浏览器并通过 HTTPS 打开。';
+            return;
+        }
+        const current = preview;
+        copy.disabled = true;
+        status.textContent = '正在复制…';
+        try {
+            const canvas = document.createElement('canvas');
+            canvas.width = image.naturalWidth;
+            canvas.height = image.naturalHeight;
+            canvas.getContext('2d').drawImage(image, 0, 0);
+            // Start the clipboard write during the click, before PNG encoding finishes.
+            const png = new Promise((resolve, reject) => {
+                canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG')), 'image/png');
+            });
+            await navigator.clipboard.write([new ClipboardItem({'image/png': png})]);
+            if (current === preview) status.textContent = '已复制 PNG 图片';
+        } catch {
+            if (current === preview) status.textContent = '复制失败，请检查剪贴板权限后重试。';
+        } finally {
+            if (current === preview) copy.disabled = false;
+        }
+    });
+})();
 
 var editModeActive = false;
 var exchangeRate = parseFloat(document.getElementById('rateValue').value) || {{ exchange_rate|tojson }};
