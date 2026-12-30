@@ -83,4 +83,60 @@ class PaymentEditTests(unittest.TestCase):
    self.assertEqual(render.call_args[1]['grand_total'],9)
    self.assertEqual(self.h.client.get('/sales-stats?date_from=2026-11-01&date_to=2026-11-30').status_code,200)
    self.assertEqual(render.call_args[1]['grand_total'],0)
+ def transfer(self, when):
+  from receipt_ownership import PIHandover
+  def restore_owner():
+   with fixture.application.app.app_context():
+    pi=db.session.get(PI,self.h.alice_pi)
+    pi.salesperson=pi.customer.salesperson='Alice'
+    PIHandover.query.filter_by(pi_id=pi.id).delete()
+    db.session.commit()
+  self.addCleanup(restore_owner)
+  self.h.login('admin-test')
+  self.h.client.post(f'/customers/{self.h.alice_customer}/reassign',data={
+   'salesperson':'Bob','csrf_token':self.h.token()})
+  with fixture.application.app.app_context():
+   PIHandover.query.one().transferred_at=when
+   db.session.commit()
+  self.h.login('bob')
+
+ def delete_payment(self):
+  return self.h.client.post(f'/pi/{self.h.alice_pi}/payment/{self.pid}/delete',
+   data={'confirm_value':'EDIT-REF','csrf_token':self.h.token('/pi/list')})
+
+ def test_transfer_locks_before_date_even_if_registered_later(self):
+  self.transfer(datetime(2026,11,15))
+  history=f'/api/pi/{self.h.alice_pi}/payments'
+  self.assertFalse(self.h.client.get(history).json['payments'][0]['can_modify'])
+  r=self.h.client.post(self.url,json=self.payload(received_on='2026-11-20'),
+   headers={'X-CSRFToken':self.h.token('/pi/list')})
+  self.assertEqual(r.status_code,403)
+  self.assertEqual(self.delete_payment().status_code,403)
+  with fixture.application.app.app_context():
+   p=db.session.get(Payment,self.pid)
+   self.assertEqual((p.amount,p.deleted_at),(100,None))
+   self.assertTrue(FinanceReview.query.filter_by(kind='payment',record_id=self.pid).one().checked)
+  self.h.login('admin-test')
+  self.assertTrue(self.h.client.get(history).json['payments'][0]['can_modify'])
+  self.assertEqual(self.h.client.post(self.url,json=self.payload(),
+   headers={'X-CSRFToken':self.h.token('/pi/list')}).status_code,200)
+  self.assertEqual(self.delete_payment().status_code,302)
+  self.assertEqual(self.h.client.get(history).json['payments'],[])
+
+ def test_after_transfer_edit_and_delete_but_no_backdating(self):
+  self.transfer(datetime(2026,10,30))
+  headers={'X-CSRFToken':self.h.token('/pi/list')}
+  self.assertEqual(self.h.client.post(self.url,json=self.payload(received_on='2026-10-28'),headers=headers).status_code,403)
+  self.assertEqual(self.h.client.post(self.url,json=self.payload(),headers=headers).status_code,200)
+  self.assertEqual(self.delete_payment().status_code,302)
+  with fixture.application.app.app_context():
+   self.assertIsNotNone(db.session.get(Payment,self.pid).deleted_at)
+
+ def test_same_beijing_day_and_undated_use_registration(self):
+  from receipt_ownership import before_handover
+  cutoff=datetime(2026,11,1,18)
+  for day in (date(2026,11,2),None):
+   self.assertTrue(before_handover(Payment(created_at=cutoff-timedelta(minutes=1)),day,cutoff))
+   self.assertFalse(before_handover(Payment(created_at=cutoff+timedelta(minutes=1)),day,cutoff))
+
 if __name__=='__main__':unittest.main()

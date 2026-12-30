@@ -49,7 +49,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.orm.exc import StaleDataError
-from receipt_ownership import record_handover, receipt_owner
+from receipt_ownership import before_handover, latest_handover, record_handover, receipt_owner
 from models import (
     db, Currency, PINumberSequence, PICreateSubmission, Customer, CustomerType, CustomerFollowUp, CustomerFile, CustomerFolder, Product, PI, PIItem, PIDraft, Salesperson, User, Account,
     FieldOption, Payment, FinanceReview, Expense, Supplier, Procurement, ProcurementAttachment, AuditLog, DispatchSubmission, PayrollProfile, PayrollSlip,
@@ -8729,6 +8729,10 @@ def payment_delete(id, pid):
         abort(404)
     if payment.deleted_at is not None:
         abort(404)
+    if not is_admin():
+        review = FinanceReview.query.filter_by(kind='payment', record_id=pid).first()
+        if before_handover(payment, review and review.occurred_on, latest_handover(id)):
+            abort(403, '转交前的回款仅管理员可删除。')
     if request.form.get('confirm_value', '').strip() != payment.order_no:
         flash('输入内容与回款流水号不一致，未执行删除。', 'danger')
         return redirect(request.referrer or url_for('pi_list'))
@@ -8802,6 +8806,9 @@ def payment_edit(id, pid):
     if not isinstance(data, dict):
         return jsonify(error='修改参数格式无效。'), 400
     review = FinanceReview.query.filter_by(kind='payment', record_id=pid).first()
+    cutoff = None if is_admin() else latest_handover(id)
+    if before_handover(payment, review and review.occurred_on, cutoff):
+        return jsonify(error='转交前的回款仅管理员可修改。'), 403
     if data.get('revision') != _payment_edit_revision(payment, pi, review):
         return jsonify(error='记录或订单已被修改，请刷新回款记录后重试。'), 409
     reason = str(data.get('reason') or '').strip()
@@ -8817,6 +8824,8 @@ def payment_edit(id, pid):
         received_on = review.occurred_on if review else None
         if 'received_on' in data:
             received_on = date.fromisoformat(str(data.get('received_on') or ''))
+        if before_handover(payment, received_on, cutoff):
+            return jsonify(error='只有管理员可以将到账日期改到转交前。'), 403
         if received_on and received_on > (datetime.utcnow() + timedelta(hours=8)).date():
             raise ValueError('实际到账日期不能晚于今天。')
         order_no = str(data.get('order_no') or '').strip() if 'order_no' in data else (payment.order_no or '')
@@ -8978,6 +8987,14 @@ def api_pi_payments(id):
     receiving_accounts = [dict(id=account.id, name=account.name, currency=(account.currency or 'USD').upper())
                           for account in Account.query.order_by(Account.name, Account.id).all()
                           if (account.currency or 'USD').upper() == (pi.currency or 'USD').upper()]
+    cutoff = None if is_admin() else latest_handover(id)
+    history = []
+    for payment in payments:
+        row = payment.to_dict()
+        received = date.fromisoformat(row['received_on']) if row['received_on'] else None
+        row.update(can_modify=not before_handover(payment, received, cutoff),
+                   revision=_payment_edit_revision(payment, pi), edits=edit_events.get(payment.id, []))
+        history.append(row)
     response = jsonify({
         'pi_number': pi.pi_number,
         'currency': pi.currency or 'USD',
@@ -8991,7 +9008,7 @@ def api_pi_payments(id):
         'shipping_completed': bool(pi.shipping_completed),
         'shipping_has_records': bool(pi.shipping_completed or pi.shipped_batch_count),
         'shipping_payment_shortfall': pi.shipping_payment_shortfall,
-        'payments': [dict(p.to_dict(), revision=_payment_edit_revision(p, pi), edits=edit_events.get(p.id, [])) for p in payments]
+        'payments': history
     })
     response.headers['Cache-Control'] = 'no-store'
     return response

@@ -1,5 +1,5 @@
 """PI handovers in UTC, with performance determined by Beijing arrival day."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from sqlalchemy import event, func, select, or_, and_
 from models import db, Payment, PI
 
@@ -45,3 +45,19 @@ def receipt_owner(received):
         day > received, and_(day == received, h.transferred_at > Payment.created_at)))
         .order_by(h.transferred_at, h.id).limit(1).correlate_except(h).scalar_subquery())
     return func.coalesce(previous, PI.salesperson).label('receipt_owner')
+
+
+def latest_handover(pi_id):
+    return db.session.query(func.max(PIHandover.transferred_at)).filter_by(pi_id=pi_id).scalar()
+
+
+def before_handover(payment, received_on, cutoff):
+    """Use the latest transfer even when a PI returns to a former owner."""
+    if cutoff is None:
+        return False
+    if received_on:
+        day = (cutoff + timedelta(hours=8)).date()
+        if received_on != day:
+            return received_on < day
+    # Same Beijing day or no arrival date: use UTC registration time.
+    return payment.created_at is None or payment.created_at < cutoff

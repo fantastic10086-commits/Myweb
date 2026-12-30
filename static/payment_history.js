@@ -61,7 +61,12 @@
                 confirmation.name = 'confirm_value'; confirmation.value = value;
                 form.append(csrf, confirmation); document.body.append(form); form.submit();
             };
-            actions.append(edit, remove); header.append(actions); main.append(header);
+            if (payment.can_modify === true) {
+                actions.append(edit, remove);
+            } else {
+                actions.append(element('span', 'badge bg-secondary', '转交前回款 · 仅管理员可修改或删除'));
+            }
+            header.append(actions); main.append(header);
             var content = element('div', 'payment-history-content');
             var fields = element('dl', 'payment-history-fields');
             [

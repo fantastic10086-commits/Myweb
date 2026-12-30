@@ -119,3 +119,14 @@ function setup(overrides = {}) {
     assert(descendants(legacyBody).some(n => n.textContent === '实际到账日期：未填写 → 2026-11-01'));
     console.log('PASS: complete multipart edits, receipt paste/preview/size checks, legacy preservation, stale/upload errors, dirty and saving guards, audit changes, and modal/full-page reload');
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+vm.runInContext(fs.readFileSync('static/payment_history.js', 'utf8'), context);
+const historyNode = new Node('div');
+historyNode.replaceChildren = () => { historyNode.children = []; };
+context.renderPaymentHistory(historyNode, {payments: [
+    {id: 1, amount: 100, can_modify: false}, {id: 2, amount: 50, can_modify: true}
+]}, 9, '$');
+const cards = historyNode.children.filter(n => n.tag === 'article');
+assert(descendants(cards[0]).some(n => n.textContent.includes('转交前回款')));
+assert.equal(descendants(cards[0]).filter(n => n.tag === 'button').length, 0);
+assert.deepEqual(descendants(cards[1]).filter(n => n.tag === 'button').map(n => n.textContent), ['编辑', '移入回收站']);
