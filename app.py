@@ -4861,6 +4861,8 @@ def customer_reassign(id):
     db.session.commit()
     old_label = old_sp or 'unassigned'
     flash(f'客户及其 {count} 份 PI 已从“{old_label}”转交给“{new_sp}”。', 'success')
+    if request.form.get('from_detail') == '1':
+        return redirect(url_for('customer_detail', id=id, return_to=_customer_list_return_url()))
     return redirect(url_for('customer_list'))
 
 

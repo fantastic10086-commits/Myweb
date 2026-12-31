@@ -18,7 +18,19 @@
     {% if contact.note %}<div class="text-muted" style="white-space:pre-wrap">{{ contact.note }}</div>{% endif %}</div>
     {% else %}暂无联系人{% endfor %}
     </td></tr>
-    <tr><th class="ps-0">业务员</th><td class="pe-0">{{ customer.salesperson or '-' }}</td></tr>
+    <tr><th class="ps-0">业务员</th><td class="pe-0">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+            <span class="text-break">{{ customer.salesperson or '-' }}</span>
+            {% if is_admin %}
+            <button type="button" class="btn btn-sm btn-outline-primary text-nowrap"
+                    data-bs-toggle="modal" data-bs-target="#reassignModal"
+                    data-reassign-url="{{ url_for('customer_reassign', id=customer.id) }}"
+                    data-customer-name="{{ customer.name }}" data-salesperson="{{ customer.salesperson or '' }}">
+                <i class="bi bi-person-gear" aria-hidden="true"></i> 转交
+            </button>
+            {% endif %}
+        </div>
+    </td></tr>
     <tr><th class="ps-0">系统内成交额（USD）</th><td class="pe-0"><strong class="text-success">${{ '%.2f'|format(customer.total_deal_usd or 0) }}</strong></td></tr>
 
     <tr><th class="ps-0">历史成交额（USD）</th><td>${{ '%.2f'|format(customer.historical_deal_usd or 0) }}<small class="text-muted d-block">截至 {{ customer.historical_deal_cutoff or '未录入' }}</small>{% if customer.historical_deal_note %}<small class="d-block" style="white-space:pre-wrap;">{{ customer.historical_deal_note }}</small>{% endif %}<a href="{{ url_for('customer_history_edit', id=customer.id, return_to=return_to) }}" class="btn btn-sm btn-outline-primary mt-1">录入 / 修改历史成交额</a></td></tr>

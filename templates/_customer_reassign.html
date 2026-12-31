@@ -1,0 +1,44 @@
+{% if is_admin %}
+<div class="modal fade" id="reassignModal" tabindex="-1" aria-labelledby="reassignTitle" aria-hidden="true">
+    <div class="modal-dialog modal-sm"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title" id="reassignTitle">转交客户</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>
+        <form id="reassignForm" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if from_detail|default(false) %}
+            <input type="hidden" name="from_detail" value="1">
+            <input type="hidden" name="return_to" value="{{ return_to }}">
+            {% endif %}
+            <div class="modal-body">
+                <label class="form-label text-break" for="reassignSalesperson">将 <strong id="reassignCustName"></strong> 转交给</label>
+                <select class="form-select" id="reassignSalesperson" name="salesperson" required>
+                    <option value="">— 请选择 —</option>
+                    {% for sp in all_salespersons %}
+                    <option value="{{ sp.name }}">{{ sp.name }}</option>
+                    {% endfor %}
+                </select>
+                <small class="text-muted">全部 PI 同步转交。转交前到账的业绩保留给原业务员，之后到账的尾款计给接手人。同日按登记时间划分。</small>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="submit" class="btn btn-primary">确认转交</button>
+            </div>
+        </form>
+    </div></div>
+</div>
+<script>
+document.getElementById('reassignModal').addEventListener('show.bs.modal', function(event) {
+    const trigger = event.relatedTarget;
+    if (!trigger?.dataset.reassignUrl) {
+        event.preventDefault();
+        return;
+    }
+    document.getElementById('reassignCustName').textContent = trigger.dataset.customerName;
+    const select = document.getElementById('reassignSalesperson');
+    select.value = '';
+    for (const option of select.options) {
+        option.disabled = !!option.value && option.value === trigger.dataset.salesperson;
+    }
+    document.getElementById('reassignForm').action = trigger.dataset.reassignUrl;
+});
+</script>
+{% endif %}
